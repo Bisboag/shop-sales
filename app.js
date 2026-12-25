@@ -182,7 +182,7 @@ function onSave(formId, work, done) {
       await work();
       el(formId).reset();
       toast(done);
-      await load().catch(() => toast("Saved. Tap Refresh records to see it."));
+      await load().catch(() => toast("Saved. Open the menu and pick a page to see it."));
     } catch (error) {
       toast("Not saved. " + error.message, true);
     } finally {
@@ -273,8 +273,11 @@ el("logout").addEventListener("click", async () => {
   signOut();
 });
 
-const refresh = () => load().then(() => toast("Records updated")).catch(e => toast(e.message, true));
-el("refresh").addEventListener("click", () => { openMenu(false); refresh(); });
+// Records update by themselves: when you change page or come back to the app
+function refresh() {
+  if (session && !el("app").hidden) load().catch(e => toast(e.message, true));
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 
 function openMenu(open) {
   el("menu").hidden = !open;
@@ -288,6 +291,7 @@ tabs.forEach(tab => tab.addEventListener("click", () => {
   tab.setAttribute("aria-current", "page");
   openMenu(false);
   show();
+  refresh();
 }));
 
 el("item").addEventListener("change", preview);

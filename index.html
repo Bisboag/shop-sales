@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>Shop Sales</title>
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=7">
 </head>
 <body>
 <div id="toast" role="status" hidden></div>
@@ -38,7 +38,6 @@
     <button type="button" data-page="debtPage">Debts</button>
     <button type="button" data-page="repayPage">Repayments</button>
     <button type="button" data-page="recordPage">Sales records</button>
-    <button type="button" id="refresh">Refresh records</button>
     <button type="button" id="logout">Log out</button>
   </nav>
 
@@ -140,8 +139,8 @@
 </main>
 
 <!-- Order matters: settings, then database, then screens -->
-<script src="config.js"></script>
-<script src="db.js"></script>
-<script src="app.js"></script>
+<script src="config.js?v=7"></script>
+<script src="db.js?v=7"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>
