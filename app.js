@@ -1,6 +1,6 @@
 // SCREENS: what the user sees and does.
 const el = id => document.getElementById(id);
-let items = [], sales = [], payments = [], role = "staff";
+let items = [], sales = [], cancelled = [], payments = [], role = "staff", cancelId = null;
 
 async function load() {
   const [shops, members] = await Promise.all([api("shops?select=name"), api("members?select=user_id,role")]);
@@ -9,7 +9,9 @@ async function load() {
   role = members.find(m => m.user_id === me)?.role || "staff";
   const [i, s, p] = await Promise.all([readAll("items", "name,id"), readAll("sales", "id"), readAll("repayments", "id")]);
   items = i;
-  sales = s.map(x => ({ ...x, amount: Number(x.amount), date: x.created_at.slice(0, 10) }));
+  const all = s.map(x => ({ ...x, amount: Number(x.amount), date: x.created_at.slice(0, 10) }));
+  sales = all.filter(x => !x.cancelled_at); // cancelled sales never count in totals
+  cancelled = all.filter(x => x.cancelled_at);
   payments = p.map(x => ({ ...x, amount: Number(x.amount), date: x.created_at.slice(0, 10) }));
   el("shopName").textContent = shops[0].name;
   el("stockForm").hidden = role !== "owner";
@@ -165,9 +167,31 @@ function showRecords() {
   const view = el("view").value;
   const chosen = records.filter(s => view === "All" || s.method === view);
   el("list").innerHTML = "";
-  [...chosen].reverse().forEach(s => row(el("list"), [niceDate(s.date), s.item_name, s.qty, s.amount.toFixed(2)],
-    s.method + (s.customer_name ? ` - ${s.customer_name}` : ""), 1));
+  [...chosen].reverse().forEach(s => {
+    row(el("list"), [niceDate(s.date), s.item_name, s.qty, s.amount.toFixed(2)],
+      s.method + (s.customer_name ? ` - ${s.customer_name}` : ""), 1);
+    if (role !== "owner") return;
+    const button = make("button", "Cancel", el("list").lastChild.children[1]);
+    button.type = "button";
+    button.className = "small";
+    button.addEventListener("click", () => askCancel(s));
+  });
+
+  el("cancelledList").innerHTML = "";
+  const gone = cancelled.filter(s => inPeriod(period, s.date) && (view === "All" || s.method === view));
+  if (!gone.length) row(el("cancelledList"), ["None in this period."]);
+  [...gone].reverse().forEach(s => row(el("cancelledList"),
+    [niceDate(s.date), `${s.qty} x ${s.item_name} (${s.method})`, s.amount.toFixed(2)],
+    "Reason: " + s.cancel_reason, 1));
   el("footTotal").textContent = total(chosen).toFixed(2);
+}
+
+function askCancel(sale) {
+  cancelId = sale.id;
+  el("cancelForm").reset();
+  el("cancelWhat").textContent = `Cancel ${sale.qty} x ${sale.item_name}, ${money(sale.amount)} (${sale.method})?`;
+  el("cancelForm").hidden = false;
+  el("cancelForm").scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
 // ---------- Actions ----------
@@ -214,6 +238,12 @@ onSave("stockForm", () => api("rpc/save_item", {
 onSave("payForm", () => api("rpc/record_repayment", {
   p_phone: el("debtor").value, p_amount: Number(el("paid").value), p_method: el("paidBy").value
 }), "Repayment saved");
+
+onSave("cancelForm", async () => {
+  await api("rpc/cancel_sale", { p_sale: cancelId, p_reason: el("reason").value.trim() });
+  el("cancelForm").hidden = true;
+}, "Sale cancelled and stock returned");
+el("keepSale").addEventListener("click", () => el("cancelForm").hidden = true);
 
 el("login").addEventListener("submit", async event => {
   event.preventDefault();

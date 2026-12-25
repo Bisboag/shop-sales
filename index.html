@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>Shop Sales</title>
-<link rel="stylesheet" href="styles.css?v=7">
+<link rel="stylesheet" href="styles.css?v=8">
 </head>
 <body>
 <div id="toast" role="status" hidden></div>
@@ -113,6 +113,12 @@
 
   <section id="recordPage" hidden>
     <h2>Sales records</h2>
+    <form id="cancelForm" hidden>
+      <strong id="cancelWhat"></strong>
+      <input id="reason" placeholder="Why is it being cancelled?" minlength="3" maxlength="200" required>
+      <button>Cancel this sale</button>
+      <button type="button" id="keepSale">Keep the sale</button>
+    </form>
     <select id="period" aria-label="Period">
       <option value="1">Today</option><option value="3">Last 3 days</option><option value="7">Last 7 days</option>
       <option value="15">Last 15 days</option><option value="month">This month</option>
@@ -135,12 +141,14 @@
       <tbody id="list"></tbody>
       <tfoot><tr><td colspan="3">Total shown</td><td id="footTotal"></td></tr></tfoot>
     </table></div>
+    <h3>Cancelled sales</h3>
+    <div class="scroll"><table><tbody id="cancelledList"></tbody></table></div>
   </section>
 </main>
 
 <!-- Order matters: settings, then database, then screens -->
-<script src="config.js?v=7"></script>
-<script src="db.js?v=7"></script>
-<script src="app.js?v=7"></script>
+<script src="config.js?v=8"></script>
+<script src="db.js?v=8"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>
