@@ -1,0 +1,53 @@
+/* DESIGN: colours, spacing and layout. Phone first, larger screens below. */
+body { font-family: sans-serif; max-width: 480px; margin: auto; padding: 16px; background: #f6f7f5; color: #17211a; }
+input, select, button { width: 100%; box-sizing: border-box; padding: 12px; margin: 4px 0; font-size: 16px; border: 1px solid #c8cfc9; border-radius: 8px; background: white; color: #17211a; }
+input[readonly] { background: #e9ece9; }
+form button { background: #14532d; color: white; border-color: #14532d; font-weight: bold; }
+button:disabled { opacity: .5; }
+[hidden] { display: none !important; }
+header { display: flex; align-items: center; gap: 12px; }
+header h1 { flex: 1; font-size: 22px; }
+#burger { width: auto; font-size: 24px; padding: 6px 14px; }
+nav button { text-align: left; }
+nav button[aria-current] { background: #14532d; color: white; }
+.cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin: 12px 0; }
+.cards div { background: white; border: 1px solid #ccc; border-radius: 8px; padding: 8px; font-size: 13px; }
+.cards b { display: block; font-size: 15px; margin-top: 4px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { padding: 8px 3px; border-bottom: 1px solid #ddd; text-align: left; vertical-align: top; }
+th:last-child, td:last-child { text-align: right; }
+tfoot td { font-weight: bold; border-top: 2px solid #333; }
+small { display: block; color: #555; }
+details { background: white; border: 1px solid #dde2de; border-radius: 10px; padding: 12px; margin: 10px 0; }
+summary { cursor: pointer; font-weight: bold; }
+.status { float: right; font-size: 13px; color: #9a3412; }
+.status.clear { color: #166534; }
+a { display: block; margin-top: 10px; color: #14532d; font-weight: bold; }
+#phoneHint { display: block; color: #b91c1c; font-size: 14px; }
+#toast { position: fixed; top: 12px; left: 16px; right: 16px; max-width: 448px; margin: auto; padding: 14px; border-radius: 10px; color: white; font-weight: bold; text-align: center; background: #166534; z-index: 10; }
+#toast.bad { background: #b91c1c; }
+
+/* ---------- Tables ---------- */
+.scroll { overflow-x: auto; }
+
+/* ---------- Tablet ---------- */
+@media (min-width: 600px) {
+  body { max-width: 760px; padding: 24px; }
+  .cards { grid-template-columns: repeat(3, 1fr); }
+  table { font-size: 15px; }
+}
+
+/* ---------- Laptop and desktop: side menu ---------- */
+@media (min-width: 900px) {
+  body { max-width: 1100px; }
+  #app { display: grid; grid-template-columns: 200px minmax(0, 1fr); column-gap: 32px; align-items: start; }
+  #app header { grid-column: 1 / -1; }
+  #burger { display: none; }
+  #menu, #menu[hidden] { display: block !important; grid-column: 1; grid-row: 2; }
+  #app section { grid-column: 2; grid-row: 2; }
+  section h2 { margin-top: 4px; }
+  section form, section > input, section > select { max-width: 520px; }
+  section > select, section > input { display: block; }
+}
+
+#login { max-width: 420px; margin: 40px auto; }

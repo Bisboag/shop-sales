@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://kqskmtaefogqogwljffb.supabase.co; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Shop Sales</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="toast" role="status" hidden></div>
+
+<form id="login">
+  <h1>Shop Sales</h1>
+  <input id="email" type="email" placeholder="Email" autocomplete="username" required>
+  <input id="password" type="password" placeholder="Password" autocomplete="current-password" required>
+  <button>Log in</button>
+</form>
+
+<main id="app" hidden>
+  <header>
+    <button type="button" id="burger" aria-label="Menu" aria-expanded="false">&#9776;</button>
+    <h1 id="shopName">Shop Sales</h1>
+  </header>
+  <nav id="menu" hidden>
+    <button type="button" data-page="homePage" aria-current="page">Home</button>
+    <button type="button" data-page="salePage">New sale</button>
+    <button type="button" data-page="stockPage">Stock</button>
+    <button type="button" data-page="debtPage">Debts</button>
+    <button type="button" data-page="repayPage">Repayments</button>
+    <button type="button" data-page="recordPage">Sales records</button>
+    <button type="button" id="refresh">Refresh records</button>
+    <button type="button" id="logout">Log out</button>
+  </nav>
+
+  <section id="homePage">
+    <h2>Today</h2>
+    <div class="cards">
+      <div>Total sales<b id="homeSales"></b></div>
+      <div>Money received<b id="homeReceived"></b></div>
+      <div>Cash received<b id="homeCash"></b></div>
+      <div>MoMo received<b id="homeMomo"></b></div>
+      <div>Credit given<b id="homeCredit"></b></div>
+      <div>All debts owed<b id="homeOwed"></b></div>
+    </div>
+  </section>
+
+  <section id="salePage" hidden>
+    <h2>New sale</h2>
+    <form id="saleForm">
+      <select id="item" required></select>
+      <input id="qty" type="number" min="1" step="1" placeholder="Quantity" required>
+      <input id="price" readonly placeholder="Price of one (GH¢)">
+      <p><strong id="preview">Total: GH¢0.00</strong></p>
+      <select id="method"><option>Cash</option><option>MoMo</option><option>Credit</option></select>
+      <div id="creditFields" hidden>
+        <input id="customer" placeholder="Customer name" autocomplete="off">
+        <input id="phone" type="tel" placeholder="Phone, e.g. 0241234567">
+        <span id="phoneHint"></span>
+      </div>
+      <button>Save sale</button>
+    </form>
+  </section>
+
+  <section id="stockPage" hidden>
+    <h2>Stock</h2>
+    <form id="stockForm">
+      <input id="stockName" placeholder="Item name" list="itemNames" autocomplete="off" required>
+      <datalist id="itemNames"></datalist>
+      <input id="stockPrice" type="number" min="0.01" step="0.01" placeholder="Selling price of one (GH¢)" required>
+      <input id="stockQty" type="number" min="1" step="1" placeholder="Quantity received" required>
+      <input id="stockLow" type="number" min="0" step="1" placeholder="Warn me when left (e.g. 5)" required>
+      <button>Save item</button>
+    </form>
+    <div class="scroll"><table>
+      <thead><tr><th>Item</th><th>Received</th><th>Left</th><th>Price</th><th>Value (GH¢)</th></tr></thead>
+      <tbody id="stockList"></tbody>
+      <tfoot><tr><td colspan="4">Value of stock left</td><td id="stockValue"></td></tr></tfoot>
+    </table></div>
+  </section>
+
+  <section id="debtPage" hidden>
+    <h2>Debts</h2>
+    <form id="payForm">
+      <select id="debtor" required></select>
+      <input id="paid" type="number" min="0.01" step="0.01" placeholder="Amount paid (GH¢)" required>
+      <select id="paidBy"><option>Cash</option><option>MoMo</option></select>
+      <button>Save repayment</button>
+    </form>
+    <div class="scroll"><table><tbody id="owing"></tbody></table></div>
+  </section>
+
+  <section id="repayPage" hidden>
+    <h2>Repayments</h2>
+    <input id="search" type="search" placeholder="Search name or phone">
+    <select id="repayPeriod" aria-label="Period">
+      <option value="all">All time</option><option value="1">Today</option><option value="month">This month</option>
+    </select>
+    <div class="cards">
+      <div>Cash received<b id="repayCash"></b></div>
+      <div>MoMo received<b id="repayMomo"></b></div>
+    </div>
+    <div id="customers"></div>
+  </section>
+
+  <section id="recordPage" hidden>
+    <h2>Sales records</h2>
+    <select id="period" aria-label="Period">
+      <option value="1">Today</option><option value="3">Last 3 days</option><option value="7">Last 7 days</option>
+      <option value="15">Last 15 days</option><option value="month">This month</option>
+      <option value="pick">Choose a month</option><option value="all">All time</option>
+    </select>
+    <input id="month" type="month" aria-label="Month to view" hidden>
+    <select id="view" aria-label="Payment type">
+      <option value="All">All payments</option><option>Cash</option><option>MoMo</option><option>Credit</option>
+    </select>
+    <div class="cards">
+      <div>Total sales<b id="allSales"></b></div>
+      <div>Money received<b id="received"></b></div>
+      <div>Cash sales<b id="cashTotal"></b></div>
+      <div>MoMo sales<b id="momoTotal"></b></div>
+      <div>Credit given<b id="creditTotal"></b></div>
+      <div>Debts repaid<b id="repaid"></b></div>
+    </div>
+    <div class="scroll"><table>
+      <thead><tr><th>Date</th><th>Item</th><th>Qty</th><th>Amount (GH¢)</th></tr></thead>
+      <tbody id="list"></tbody>
+      <tfoot><tr><td colspan="3">Total shown</td><td id="footTotal"></td></tr></tfoot>
+    </table></div>
+  </section>
+</main>
+
+<!-- Order matters: settings, then database, then screens -->
+<script src="config.js"></script>
+<script src="db.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
