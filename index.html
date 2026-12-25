@@ -16,6 +16,14 @@
   <input id="email" type="email" placeholder="Email" autocomplete="username" required>
   <input id="password" type="password" placeholder="Password" autocomplete="current-password" required>
   <button>Log in</button>
+  <button type="button" id="forgot">Forgot password?</button>
+</form>
+
+<form id="newpw" hidden>
+  <h1>New password</h1>
+  <input id="pw1" type="password" placeholder="New password (8 or more characters)" autocomplete="new-password" minlength="8" required>
+  <input id="pw2" type="password" placeholder="Type it again" autocomplete="new-password" minlength="8" required>
+  <button>Save new password</button>
 </form>
 
 <main id="app" hidden>

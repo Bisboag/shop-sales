@@ -50,4 +50,5 @@ a { display: block; margin-top: 10px; color: #14532d; font-weight: bold; }
   section > select, section > input { display: block; }
 }
 
-#login { max-width: 420px; margin: 40px auto; }
+#login, #newpw { max-width: 420px; margin: 40px auto; }
+#forgot { background: none; border: 0; color: #14532d; font-weight: normal; text-decoration: underline; }

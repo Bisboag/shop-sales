@@ -2,12 +2,12 @@
 let session = JSON.parse(localStorage.getItem("session") || "null");
 
 // ---------- Talking to the database ----------
-async function send(path, body, token) {
+async function send(path, body, token, method) {
   const headers = { apikey: KEY, "Content-Type": "application/json" };
   if (token) headers.Authorization = "Bearer " + token;
   let response;
   try {
-    response = await fetch(URL_BASE + path, { method: body ? "POST" : "GET", headers, body: body && JSON.stringify(body) });
+    response = await fetch(URL_BASE + path, { method: method || (body ? "POST" : "GET"), headers, body: body && JSON.stringify(body) });
   } catch {
     throw new Error("No connection. Check your records before trying again.");
   }
