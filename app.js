@@ -1,9 +1,10 @@
 // SCREENS: what the user sees and does.
 const el = id => document.getElementById(id);
 let items = [], sales = [], cancelled = [], payments = [], role = "staff", cancelId = null;
+let team = [], showSeller = false;
 
 async function load() {
-  const [shops, members] = await Promise.all([api("shops?select=name"), api("members?select=user_id,role")]);
+  const [shops, members] = await Promise.all([api("shops?select=name,show_seller"), api("members?select=user_id,role,name")]);
   if (!shops.length) throw new Error("This login is not linked to a shop.");
   const me = JSON.parse(atob(session.access.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).sub;
   role = members.find(m => m.user_id === me)?.role || "staff";
@@ -15,6 +16,10 @@ async function load() {
   payments = p.map(x => ({ ...x, amount: Number(x.amount), date: x.created_at.slice(0, 10) }));
   el("shopName").textContent = shops[0].name;
   el("stockForm").hidden = role !== "owner";
+  team = members;
+  showSeller = shops[0].show_seller;
+  el("settingsTab").hidden = role !== "owner";
+  el("showSeller").value = showSeller ? "yes" : "no";
   el("login").hidden = true;
   el("app").hidden = false;
   show();
@@ -46,6 +51,10 @@ function row(parent, cells, note, noteAt) {
     const td = make("td", text, tr);
     if (note && i === noteAt) make("small", note, td);
   });
+}
+function personName(id) {
+  const m = team.find(x => x.user_id === id);
+  return m?.name || (m?.role === "owner" ? "Owner" : "Staff");
 }
 function options(select, list, blank) {
   const chosen = select.value;
@@ -142,7 +151,8 @@ function showRepayments() {
     make("p", `${phone} | Total credit ${money(a.credit)} | Total paid ${money(a.paid)}`, card);
     const table = make("table", "", card);
     newest.filter(p => p.customer_phone === phone)
-      .forEach(p => row(table, [niceDate(p.date), p.method, money(p.amount)]));
+      .forEach(p => row(table, [niceDate(p.date), p.method, money(p.amount)],
+        showSeller ? "Received by " + personName(p.received_by) : "", 0));
     const message = `Hello ${a.name}, you have paid ${money(a.paid)} of ${money(a.credit)}. Balance: ${money(a.left)}. Thank you.`;
     const link = make("a", "Send statement on WhatsApp", card);
     link.href = `https://wa.me/233${phone.slice(1)}?text=${encodeURIComponent(message)}`;
@@ -169,7 +179,8 @@ function showRecords() {
   el("list").innerHTML = "";
   [...chosen].reverse().forEach(s => {
     row(el("list"), [niceDate(s.date), s.item_name, s.qty, s.amount.toFixed(2)],
-      s.method + (s.customer_name ? ` - ${s.customer_name}` : ""), 1);
+      s.method + (s.customer_name ? ` - ${s.customer_name}` : "") +
+      (showSeller ? ` | Sold by ${personName(s.sold_by)}` : ""), 1);
     if (role !== "owner") return;
     const button = make("button", "Cancel", el("list").lastChild.children[1]);
     button.type = "button";
@@ -182,7 +193,7 @@ function showRecords() {
   if (!gone.length) row(el("cancelledList"), ["None in this period."]);
   [...gone].reverse().forEach(s => row(el("cancelledList"),
     [niceDate(s.date), `${s.qty} x ${s.item_name} (${s.method})`, s.amount.toFixed(2)],
-    "Reason: " + s.cancel_reason, 1));
+    "Reason: " + s.cancel_reason + (showSeller ? ` | Sold by ${personName(s.sold_by)}` : ""), 1));
   el("footTotal").textContent = total(chosen).toFixed(2);
 }
 
@@ -238,6 +249,10 @@ onSave("stockForm", () => api("rpc/save_item", {
 onSave("payForm", () => api("rpc/record_repayment", {
   p_phone: el("debtor").value, p_amount: Number(el("paid").value), p_method: el("paidBy").value
 }), "Repayment saved");
+
+onSave("settingsForm", () => api("rpc/set_show_seller", {
+  p_show: el("showSeller").value === "yes"
+}), "Settings saved");
 
 onSave("cancelForm", async () => {
   await api("rpc/cancel_sale", { p_sale: cancelId, p_reason: el("reason").value.trim() });

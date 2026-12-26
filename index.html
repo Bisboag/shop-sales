@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>Shop Sales</title>
-<link rel="stylesheet" href="styles.css?v=8">
+<link rel="stylesheet" href="styles.css?v=9">
 </head>
 <body>
 <div id="toast" role="status" hidden></div>
@@ -38,6 +38,7 @@
     <button type="button" data-page="debtPage">Debts</button>
     <button type="button" data-page="repayPage">Repayments</button>
     <button type="button" data-page="recordPage">Sales records</button>
+    <button type="button" id="settingsTab" data-page="settingsPage">Settings</button>
     <button type="button" id="logout">Log out</button>
   </nav>
 
@@ -144,11 +145,20 @@
     <h3>Cancelled sales</h3>
     <div class="scroll"><table><tbody id="cancelledList"></tbody></table></div>
   </section>
+
+  <section id="settingsPage" hidden>
+    <h2>Settings</h2>
+    <form id="settingsForm">
+      <label for="showSeller">Show who made each sale</label>
+      <select id="showSeller"><option value="no">No</option><option value="yes">Yes</option></select>
+      <button>Save settings</button>
+    </form>
+  </section>
 </main>
 
 <!-- Order matters: settings, then database, then screens -->
-<script src="config.js?v=8"></script>
-<script src="db.js?v=8"></script>
-<script src="app.js?v=8"></script>
+<script src="config.js?v=9"></script>
+<script src="db.js?v=9"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>
