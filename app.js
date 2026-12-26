@@ -6,8 +6,13 @@ let itemCosts = [], saleCosts = [], closings = [], editId = null, lastSaleId = n
 let offline = false, syncing = Promise.resolve({});
 
 async function load() {
-  const [shops, members] = await Promise.all([api("shops?select=name,show_seller"), api("members?select=user_id,role,name")]);
-  if (!shops.length) throw new Error("This login is not linked to a shop.");
+  const [shops, members] = await Promise.all([api("shops?select=name,show_seller"), api("members?select=user_id,role,name,email,active")]);
+  if (!shops.length) {
+    localStorage.removeItem("offline");
+    el("app").hidden = true;
+    el("login").hidden = false;
+    throw new Error("This login is switched off or not linked to a shop.");
+  }
   const me = JSON.parse(atob(session.access.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).sub;
   role = members.find(m => m.user_id === me)?.role || "staff";
   const [i, s, p, a, ic, sc, dc] = await Promise.all([readAll("items", "name,id"), readAll("sales", "id"), readAll("repayments", "id"), readAll("stock_additions", "id"),
@@ -203,7 +208,31 @@ function accounts() {
 
 // ---------- Screens ----------
 function show() {
-  showHome(); showSaleForm(); showStock(); showDebts(); showRepayments(); showRecords(); showClosing();
+  showHome(); showSaleForm(); showStock(); showDebts(); showRepayments(); showRecords(); showClosing(); showStaff();
+}
+
+function showStaff() {
+  el("staffList").innerHTML = "";
+  const staff = team.filter(m => m.role === "staff");
+  if (!staff.length) row(el("staffList"), ["No staff logins yet."]);
+  staff.forEach(m => {
+    row(el("staffList"), [m.name || "Staff", m.active ? "Active" : "Switched off"], m.email, 0);
+    const button = make("button", m.active ? "Switch off" : "Switch on", el("staffList").lastChild.children[1]);
+    button.type = "button";
+    button.className = "small";
+    button.addEventListener("click", async () => {
+      if (m.active && !confirm(`Stop ${m.name || "this person"} from using the shop?`)) return;
+      button.disabled = true;
+      try {
+        await api("rpc/set_staff_active", { p_user: m.user_id, p_active: !m.active });
+        toast(m.active ? "Login switched off" : "Login switched on");
+        await load();
+      } catch (error) {
+        button.disabled = false;
+        toast(error.message, true);
+      }
+    });
+  });
 }
 
 // Profit is for the owner only. Sales without a cost price are left out.
@@ -428,7 +457,7 @@ function showClosing() {
 function onSave(formId, work, done) {
   el(formId).addEventListener("submit", async event => {
     event.preventDefault();
-    const button = el(formId).querySelector("button");
+    const button = el(formId).querySelector("button:not([type])"); // the save button, not the eye
     if (button.disabled) return;
     button.disabled = true;
     try {
@@ -502,6 +531,15 @@ onSave("payForm", () => api("rpc/record_repayment", {
 onSave("settingsForm", () => api("rpc/set_show_seller", {
   p_show: el("showSeller").value === "yes"
 }), "Settings saved");
+
+onSave("staffForm", async () => {
+  await api("members?select=user_id&limit=1"); // renews the login first if it is about to expire
+  await send("/functions/v1/create-staff", {
+    name: el("staffName").value.trim(), email: el("staffEmail").value.trim(), password: el("staffPassword").value
+  }, session.access);
+  setPasswords(["staffPassword"], "showStaffPw", false);
+}, "Staff login created");
+el("showStaffPw").addEventListener("click", () => setPasswords(["staffPassword"], "showStaffPw", el("staffPassword").type === "password"));
 
 onSave("cancelForm", async () => {
   await api("rpc/cancel_sale", { p_sale: cancelId, p_reason: el("reason").value.trim() });
