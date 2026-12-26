@@ -195,6 +195,10 @@ function options(select, list, blank) {
 
 function inPeriod(period, date) {
   if (period === "all") return true;
+  if (period === "range") {
+    const from = el("recordFrom").value, to = el("recordTo").value;
+    return (!from || date >= from) && (!to || date <= to);
+  }
   if (period === "pick") return date.startsWith(el("month").value + "-");
   if (period === "month") return date.startsWith(today().slice(0, 7));
   const start = new Date();
@@ -221,6 +225,16 @@ function show() {
 
 el("year").textContent = new Date().getUTCFullYear(); // the footer year updates itself
 
+// Month lists: this month back to January two years ago
+["month", "reportMonth"].forEach(id => {
+  const date = new Date(today().slice(0, 7) + "-01");
+  const firstYear = date.getUTCFullYear() - 2;
+  while (date.getUTCFullYear() >= firstYear) {
+    make("option", date.toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }), el(id)).value = date.toISOString().slice(0, 7);
+    date.setUTCMonth(date.getUTCMonth() - 1);
+  }
+});
+
 // ---------- Reports ----------
 let reportRows = [];
 
@@ -233,10 +247,10 @@ function reportDates() {
   }
   const now = today();
   const monthName = m => new Date(m + "-01").toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
-  if (period === "month" || period === "last") {
+  if (period === "month" || period === "last" || period === "pick") {
     const before = new Date(now.slice(0, 7) + "-01");
     before.setUTCMonth(before.getUTCMonth() - 1);
-    const month = period === "month" ? now.slice(0, 7) : before.toISOString().slice(0, 7);
+    const month = period === "month" ? now.slice(0, 7) : period === "last" ? before.toISOString().slice(0, 7) : el("reportMonth").value;
     return { test: d => d.startsWith(month + "-"), label: monthName(month) };
   }
   if (period === "year") return { test: d => d.startsWith(now.slice(0, 4)), label: now.slice(0, 4) };
@@ -262,6 +276,7 @@ function showReport() {
   if (role !== "owner") return;
   const period = el("reportPeriod").value;
   el("reportRange").hidden = period !== "range";
+  el("reportMonth").hidden = period !== "pick";
 
   const hasStaff = team.length > 1; // one-person shops do not need a staff filter
   options(el("reportStaff"), team.map(m => [m.user_id, personName(m.user_id)]), "All staff");
@@ -325,7 +340,7 @@ function downloadReport() {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(link.href), 60000);
 }
-["reportPeriod", "reportFrom", "reportTo", "reportStaff", "reportItem", "reportMethod"]
+["reportPeriod", "reportMonth", "reportFrom", "reportTo", "reportStaff", "reportItem", "reportMethod"]
   .forEach(id => el(id).addEventListener("change", showReport));
 el("reportPrint").addEventListener("click", () => window.print());
 el("reportCsv").addEventListener("click", downloadReport);
@@ -527,8 +542,8 @@ function showRepayments() {
 
 function showRecords() {
   const period = el("period").value;
+  el("recordRange").hidden = period !== "range";
   el("month").hidden = period !== "pick";
-  if (!el("month").value) el("month").value = today().slice(0, 7);
   const records = sales.filter(s => inPeriod(period, s.date));
   const repaid = total(payments.filter(p => inPeriod(period, p.date)));
   el("allSales").textContent = money(total(records));
@@ -866,7 +881,7 @@ el("phone").addEventListener("input", () => {
     : p[0] !== "0" ? "The number must start with 0."
     : /\D/.test(p) ? "Use numbers only." : `${p.length} of 10 digits.`;
 });
-["period", "month", "view"].forEach(id => el(id).addEventListener("change", showRecords));
+["period", "month", "recordFrom", "recordTo", "view"].forEach(id => el(id).addEventListener("change", showRecords));
 el("repayPeriod").addEventListener("change", showRepayments);
 el("search").addEventListener("input", showRepayments);
 

@@ -84,3 +84,14 @@ button.small { display: block; width: auto; padding: 6px 10px; font-size: 13px; 
 footer { margin-top: 32px; padding-top: 12px; border-top: 1px solid #c8cfc9; text-align: center; font-size: 13px; color: #555; }
 footer p { margin: 4px 0; }
 footer a { display: inline; }
+
+/* Long names and emails wrap on small screens */
+p, summary, td, small, h1, h3 { overflow-wrap: anywhere; }
+details { min-width: 0; }
+
+/* Laptop and desktop: notices sit above the menu and page */
+@media (min-width: 900px) {
+  #app #planNote { grid-row: 2; }
+  #app #offlineNote { grid-row: 3; }
+  #app #menu, #app section { grid-row: 4; }
+}
