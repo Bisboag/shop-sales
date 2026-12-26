@@ -152,7 +152,7 @@ function showRepayments() {
     const table = make("table", "", card);
     newest.filter(p => p.customer_phone === phone)
       .forEach(p => row(table, [niceDate(p.date), p.method, money(p.amount)],
-        showSeller ? "Received by " + personName(p.received_by) : "", 0));
+        showSeller ? (team.find(m => m.user_id === p.received_by)?.role === "owner" ? "Received" : "Received by " + personName(p.received_by)) : "", 0));
     const message = `Hello ${a.name}, you have paid ${money(a.paid)} of ${money(a.credit)}. Balance: ${money(a.left)}. Thank you.`;
     const link = make("a", "Send statement on WhatsApp", card);
     link.href = `https://wa.me/233${phone.slice(1)}?text=${encodeURIComponent(message)}`;
