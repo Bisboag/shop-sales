@@ -3,10 +3,11 @@ const el = id => document.getElementById(id);
 let items = [], sales = [], cancelled = [], payments = [], role = "staff", cancelId = null;
 let team = [], showSeller = false, additions = [];
 let itemCosts = [], saleCosts = [], closings = [], editId = null, lastSaleId = null;
+let platform = null, codes = [];
 let offline = false, syncing = Promise.resolve({});
 
 async function load() {
-  const [shops, members] = await Promise.all([api("shops?select=name,show_seller"), api("members?select=user_id,role,name,email,active")]);
+  const [shops, members] = await Promise.all([api("shops?select=id,name,show_seller,paid_until"), api("members?select=user_id,role,name,email,active")]);
   if (!shops.length) {
     localStorage.removeItem("offline");
     el("app").hidden = true;
@@ -26,6 +27,10 @@ async function load() {
   sales = all.filter(x => !x.cancelled_at); // cancelled sales never count in totals
   cancelled = all.filter(x => x.cancelled_at);
   payments = p.map(x => ({ ...x, amount: Number(x.amount), date: x.created_at.slice(0, 10) }));
+  // the platform owner can read every code; everyone else gets no platform page
+  const isPlatform = await api("rpc/is_platform_admin", {});
+  platform = isPlatform ? await api("rpc/platform_shops", {}) : null;
+  codes = isPlatform ? await api("invite_codes?select=code&used_at=is.null&order=created_at") : [];
   el("shopName").textContent = shops[0].name;
   setOffline(false);
   el("stockForm").hidden = role !== "owner";
@@ -34,6 +39,8 @@ async function load() {
   el("who").textContent = (myName ? myName + " | " : "") + (role === "owner" ? "Admin" : "Staff");
   showSeller = shops[0].show_seller;
   el("settingsTab").hidden = role !== "owner";
+  el("platformTab").hidden = !platform;
+  showPlan(shops[0].paid_until);
   el("showSeller").value = showSeller ? "yes" : "no";
   el("login").hidden = true;
   el("app").hidden = false;
@@ -208,7 +215,69 @@ function accounts() {
 
 // ---------- Screens ----------
 function show() {
-  showHome(); showSaleForm(); showStock(); showDebts(); showRepayments(); showRecords(); showClosing(); showStaff();
+  showHome(); showSaleForm(); showStock(); showDebts(); showRepayments(); showRecords(); showClosing(); showStaff(); showPlatform();
+}
+
+const daysLeft = date => Math.ceil((new Date(date) - Date.now()) / 86400000);
+
+function showPlan(until) {
+  const days = until ? daysLeft(until) : null;
+  el("planNote").hidden = days === null || days > 7;
+  if (el("planNote").hidden) return;
+  el("planNote").textContent = days > 0 ? `Your plan ends on ${niceDate(until)} (${days} day(s) left). Please renew.`
+    : days > -3 ? `Your plan ended on ${niceDate(until)}. Renew now to avoid view-only mode.`
+    : "Your plan has ended. You can view your records, but not add or change them. Please renew.";
+}
+
+function showPlatform() {
+  el("codes").innerHTML = "";
+  codes.forEach(c => {
+    const line = make("p", "Unused code: " + c.code, el("codes"));
+    whatsApp(make("a", "Send on WhatsApp", line), null,
+      `Your Shop Sales invite code is ${c.code}. Open ${location.origin + location.pathname} and tap "Create business account".`);
+  });
+  // cards are built once per load, so anything being typed is not wiped by other screens
+  if (el("businesses").querySelector("details[open]")) return; // do not wipe a card you are filling in
+  el("businesses").innerHTML = "";
+  (platform || []).forEach(b => {
+    const card = make("details", "", el("businesses"));
+    const head = make("summary", b.name, card);
+    const days = b.paid_until ? daysLeft(b.paid_until) : null;
+    make("span", days === null ? "No end date" : days > 0 ? `${days} days left` : "Ended", head).className = days === null || days > 7 ? "status clear" : "status";
+    make("p", b.admin_email || "", card);
+    if (!b.paid_until) return;
+    make("p", "Paid or trial until " + niceDate(b.paid_until), card);
+    const field = (tag, label, parent) => {
+      make("label", label, parent);
+      return make(tag, "", parent);
+    };
+    const price = field("input", "Monthly price (GH¢100 to 250)", card);
+    Object.assign(price, { type: "number", min: 100, max: 250, step: "0.01", value: b.monthly_price || "" });
+    const months = field("select", "Months paid for", card);
+    for (let n = 1; n <= 12; n++) make("option", String(n), months);
+    const amount = field("input", "Amount received (GH¢)", card);
+    Object.assign(amount, { type: "number", min: 1, step: "0.01" });
+    const method = field("select", "Paid by", card);
+    ["MoMo", "Bank", "Cash"].forEach(m => make("option", m, method));
+    const button = make("button", "Confirm payment", card);
+    button.type = "button";
+    button.addEventListener("click", async () => {
+      if (!confirm(`${b.name}: GH¢${amount.value} received for ${months.value} month(s)?`)) return;
+      button.disabled = true;
+      try {
+        await api("rpc/record_payment", {
+          p_shop: b.id, p_months: Number(months.value), p_price: Number(price.value),
+          p_amount: Number(amount.value), p_method: method.value
+        });
+        toast("Payment saved and date extended");
+        el("businesses").innerHTML = "";
+        await load();
+      } catch (error) {
+        button.disabled = false;
+        toast("Not saved. " + error.message, true);
+      }
+    });
+  });
 }
 
 function showStaff() {
@@ -540,6 +609,38 @@ onSave("staffForm", async () => {
   setPasswords(["staffPassword"], "showStaffPw", false);
 }, "Staff login created");
 el("showStaffPw").addEventListener("click", () => setPasswords(["staffPassword"], "showStaffPw", el("staffPassword").type === "password"));
+
+onSave("codeForm", () => api("rpc/new_invite_code", {}).then(() => "Invite code created"));
+
+// ---------- New business ----------
+el("showSignup").addEventListener("click", () => { el("login").hidden = true; el("signup").hidden = false; });
+el("backToLogin").addEventListener("click", () => { el("signup").hidden = true; el("login").hidden = false; });
+el("showSignupPw").addEventListener("click", () => setPasswords(["signupPassword"], "showSignupPw", el("signupPassword").type === "password"));
+el("signup").addEventListener("submit", async event => {
+  event.preventDefault();
+  const button = el("signup").querySelector("button:not([type])");
+  if (button.disabled) return;
+  button.disabled = true;
+  const email = el("signupEmail").value.trim(), password = el("signupPassword").value;
+  try {
+    await send("/functions/v1/sign-up", {
+      code: el("signupCode").value.trim(), business: el("signupBusiness").value.trim(),
+      name: el("signupName").value.trim(), email, password
+    });
+    el("signup").reset();
+    setPasswords(["signupPassword"], "showSignupPw", false);
+    el("signup").hidden = true;
+    el("login").hidden = false;
+    el("email").value = email;
+    keep(await send("/auth/v1/token?grant_type=password", { email, password }));
+    await load();
+    toast("Welcome! Your 14 free days have started.");
+  } catch (error) {
+    toast(error.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
 
 onSave("cancelForm", async () => {
   await api("rpc/cancel_sale", { p_sale: cancelId, p_reason: el("reason").value.trim() });

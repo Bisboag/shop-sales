@@ -50,8 +50,8 @@ a { display: block; margin-top: 10px; color: #14532d; font-weight: bold; }
   section > select, section > input { display: block; }
 }
 
-#login, #newpw { max-width: 420px; margin: 40px auto; }
-#forgot { background: none; border: 0; color: #14532d; font-weight: normal; text-decoration: underline; }
+#login, #newpw, #signup { max-width: 420px; margin: 40px auto; }
+#forgot, #showSignup, #backToLogin { background: none; border: 0; color: #14532d; font-weight: normal; text-decoration: underline; }
 
 /* Cancelling a sale */
 .panel, #cancelForm { background: white; border: 2px solid #b91c1c; border-radius: 10px; padding: 12px; margin-bottom: 12px; }
@@ -70,5 +70,5 @@ button.small { display: block; width: auto; padding: 6px 10px; font-size: 13px; 
 .panel strong, .panel label { display: block; margin-top: 4px; }
 
 /* No internet */
-#offlineNote { background: #fef3c7; border: 1px solid #9a3412; border-radius: 8px; padding: 10px; }
-@media (min-width: 900px) { #offlineNote { grid-column: 1 / -1; } }
+#planNote, #offlineNote { background: #fef3c7; border: 1px solid #9a3412; border-radius: 8px; padding: 10px; }
+@media (min-width: 900px) { #planNote, #offlineNote { grid-column: 1 / -1; } }
