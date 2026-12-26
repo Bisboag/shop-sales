@@ -219,6 +219,8 @@ function show() {
   showHome(); showSaleForm(); showStock(); showDebts(); showRepayments(); showRecords(); showClosing(); showStaff(); showPlatform(); showReport();
 }
 
+el("year").textContent = new Date().getUTCFullYear(); // the footer year updates itself
+
 // ---------- Reports ----------
 let reportRows = [];
 
@@ -231,11 +233,11 @@ function reportDates() {
   }
   const now = today();
   const monthName = m => new Date(m + "-01").toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
-  if (period === "month" || period === "last" || period === "pick") {
+  if (period === "month" || period === "last") {
     const before = new Date(now.slice(0, 7) + "-01");
     before.setUTCMonth(before.getUTCMonth() - 1);
-    const month = period === "month" ? now.slice(0, 7) : period === "last" ? before.toISOString().slice(0, 7) : el("reportMonth").value;
-    return { test: d => d.startsWith(month + "-"), label: month ? monthName(month) : "" };
+    const month = period === "month" ? now.slice(0, 7) : before.toISOString().slice(0, 7);
+    return { test: d => d.startsWith(month + "-"), label: monthName(month) };
   }
   if (period === "year") return { test: d => d.startsWith(now.slice(0, 4)), label: now.slice(0, 4) };
   return { test: d => inPeriod(period, d), label: { 1: "Today", 7: "Last 7 days", all: "All time" }[period] };
@@ -259,9 +261,7 @@ const itemName = s => items.find(i => i.id === s.item_id)?.name || s.item_name;
 function showReport() {
   if (role !== "owner") return;
   const period = el("reportPeriod").value;
-  el("reportMonth").hidden = period !== "pick";
   el("reportRange").hidden = period !== "range";
-  if (!el("reportMonth").value) el("reportMonth").value = today().slice(0, 7);
 
   const hasStaff = team.length > 1; // one-person shops do not need a staff filter
   options(el("reportStaff"), team.map(m => [m.user_id, personName(m.user_id)]), "All staff");
@@ -325,7 +325,7 @@ function downloadReport() {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(link.href), 60000);
 }
-["reportPeriod", "reportMonth", "reportFrom", "reportTo", "reportStaff", "reportItem", "reportMethod"]
+["reportPeriod", "reportFrom", "reportTo", "reportStaff", "reportItem", "reportMethod"]
   .forEach(id => el(id).addEventListener("change", showReport));
 el("reportPrint").addEventListener("click", () => window.print());
 el("reportCsv").addEventListener("click", downloadReport);
