@@ -72,3 +72,10 @@ button.small { display: block; width: auto; padding: 6px 10px; font-size: 13px; 
 /* No internet */
 #planNote, #offlineNote { background: #fef3c7; border: 1px solid #9a3412; border-radius: 8px; padding: 10px; }
 @media (min-width: 900px) { #planNote, #offlineNote { grid-column: 1 / -1; } }
+
+/* Printing a report: only the report itself */
+@media print {
+  body { max-width: none; padding: 0; background: white; }
+  #app { display: block !important; }
+  header, #menu, #menu[hidden], #toast, #planNote, #offlineNote, #reportFilters, #reportButtons { display: none !important; }
+}

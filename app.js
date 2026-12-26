@@ -40,6 +40,7 @@ async function load() {
   showSeller = shops[0].show_seller;
   el("settingsTab").hidden = role !== "owner";
   el("platformTab").hidden = !platform;
+  el("reportTab").hidden = role !== "owner";
   showPlan(shops[0].paid_until);
   el("showSeller").value = showSeller ? "yes" : "no";
   el("login").hidden = true;
@@ -215,8 +216,119 @@ function accounts() {
 
 // ---------- Screens ----------
 function show() {
-  showHome(); showSaleForm(); showStock(); showDebts(); showRepayments(); showRecords(); showClosing(); showStaff(); showPlatform();
+  showHome(); showSaleForm(); showStock(); showDebts(); showRepayments(); showRecords(); showClosing(); showStaff(); showPlatform(); showReport();
 }
+
+// ---------- Reports ----------
+let reportRows = [];
+
+function reportDates() {
+  const period = el("reportPeriod").value;
+  if (period === "range") {
+    const from = el("reportFrom").value, to = el("reportTo").value;
+    return { test: d => (!from || d >= from) && (!to || d <= to),
+      label: `${from ? niceDate(from) : "Start"} to ${to ? niceDate(to) : "today"}` };
+  }
+  const now = today();
+  const monthName = m => new Date(m + "-01").toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
+  if (period === "month" || period === "last" || period === "pick") {
+    const before = new Date(now.slice(0, 7) + "-01");
+    before.setUTCMonth(before.getUTCMonth() - 1);
+    const month = period === "month" ? now.slice(0, 7) : period === "last" ? before.toISOString().slice(0, 7) : el("reportMonth").value;
+    return { test: d => d.startsWith(month + "-"), label: month ? monthName(month) : "" };
+  }
+  if (period === "year") return { test: d => d.startsWith(now.slice(0, 4)), label: now.slice(0, 4) };
+  return { test: d => inPeriod(period, d), label: { 1: "Today", 7: "Last 7 days", all: "All time" }[period] };
+}
+
+// Adds up sales that share the same item or the same seller, biggest amount first
+function groupSales(list, key) {
+  const groups = new Map();
+  list.forEach(s => {
+    const g = groups.get(s[key]) || { id: s[key], count: 0, qty: 0, amount: 0, name: s.item_name };
+    g.count += 1;
+    g.qty += s.qty;
+    g.amount += s.amount;
+    groups.set(s[key], g);
+  });
+  return [...groups.values()].sort((a, b) => b.amount - a.amount);
+}
+
+const itemName = s => items.find(i => i.id === s.item_id)?.name || s.item_name;
+
+function showReport() {
+  if (role !== "owner") return;
+  const period = el("reportPeriod").value;
+  el("reportMonth").hidden = period !== "pick";
+  el("reportRange").hidden = period !== "range";
+  if (!el("reportMonth").value) el("reportMonth").value = today().slice(0, 7);
+
+  const hasStaff = team.length > 1; // one-person shops do not need a staff filter
+  options(el("reportStaff"), team.map(m => [m.user_id, personName(m.user_id)]), "All staff");
+  options(el("reportItem"), items.map(i => [i.id, i.name]), "All items");
+  el("reportStaff").hidden = !hasStaff;
+  el("reportStaffBox").hidden = !hasStaff;
+
+  const dates = reportDates();
+  const staff = el("reportStaff").value, item = el("reportItem").value, method = el("reportMethod").value;
+  reportRows = sales.filter(s => dates.test(s.date) && (!staff || s.sold_by === staff) &&
+    (!item || s.item_id === item) && (!method || s.method === method));
+  const qty = reportRows.reduce((t, s) => t + s.qty, 0);
+  const title = [el("shopName").textContent, dates.label,
+    staff ? personName(staff) : hasStaff ? "All staff" : "",
+    item ? items.find(i => i.id === item).name : "All items",
+    method || "All payments"].filter(Boolean).join(" | ");
+
+  el("reportTitle").textContent = title;
+  el("reportTotal").textContent = money(total(reportRows));
+  el("reportCount").textContent = reportRows.length;
+  el("reportQty").textContent = qty;
+  el("reportCash").textContent = money(total(reportRows, "Cash"));
+  el("reportMomo").textContent = money(total(reportRows, "MoMo"));
+  el("reportCredit").textContent = money(total(reportRows, "Credit"));
+  // debt payments are not tied to an item or a sale type
+  el("reportRepaidCard").hidden = Boolean(item || method);
+  el("reportRepaid").textContent = money(total(payments.filter(p => dates.test(p.date) && (!staff || p.received_by === staff))));
+  showProfit(reportRows, "reportProfitCard", "reportProfit", "reportProfitNote");
+
+  const fill = (body, list, cells) => {
+    el(body).innerHTML = "";
+    if (!list.length) row(el(body), ["No sales found."]);
+    list.forEach(x => row(el(body), cells(x)));
+  };
+  const byItem = groupSales(reportRows, "item_id");
+  fill("reportByItem", byItem, g => [items.find(i => i.id === g.id)?.name || g.name, g.qty, g.amount.toFixed(2)]);
+  fill("reportByStaff", groupSales(reportRows, "sold_by"), g => [personName(g.id), g.count, g.amount.toFixed(2)]);
+  fill("reportList", [...reportRows].reverse(), s => [niceDate(s.date),
+    `${itemName(s)} (${s.method}${hasStaff ? ", " + personName(s.sold_by) : ""})`, s.qty, s.amount.toFixed(2)]);
+
+  whatsApp(el("reportShare"), null, [`Sales report: ${title}`, `Total sales: ${money(total(reportRows))}`,
+    `Number of sales: ${reportRows.length}`, ...byItem.map(g => `- ${items.find(i => i.id === g.id)?.name || g.name}: ${g.qty}, ${money(g.amount)}`)].join("\n"));
+}
+
+// A file that opens in Excel, Numbers or Google Sheets
+function downloadReport() {
+  if (!reportRows.length) return toast("There are no sales to download.", true);
+  const safe = value => {
+    let text = String(value ?? "");
+    if (/^[=+\-@\t\r]/.test(text)) text = "'" + text; // stops a name being run as a formula
+    return `"${text.replace(/"/g, '""')}"`;
+  };
+  const lines = [["Date", "Time", "Item", "Quantity", "Price", "Amount", "Payment", "Sold by", "Customer"],
+    ...reportRows.map(s => [s.date, s.created_at.slice(11, 16), itemName(s), s.qty, Number(s.price).toFixed(2),
+      s.amount.toFixed(2), s.method, personName(s.sold_by), s.customer_name])];
+  const file = new Blob(["\ufeff" + lines.map(l => l.map(safe).join(",")).join("\r\n")], { type: "text/csv" });
+  const link = make("a", "", document.body);
+  link.href = URL.createObjectURL(file);
+  link.download = `sales-report-${today()}.csv`;
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+}
+["reportPeriod", "reportMonth", "reportFrom", "reportTo", "reportStaff", "reportItem", "reportMethod"]
+  .forEach(id => el(id).addEventListener("change", showReport));
+el("reportPrint").addEventListener("click", () => window.print());
+el("reportCsv").addEventListener("click", downloadReport);
 
 const daysLeft = date => Math.ceil((new Date(date) - Date.now()) / 86400000);
 
