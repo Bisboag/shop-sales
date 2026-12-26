@@ -1,14 +1,15 @@
 // SCREENS: what the user sees and does.
 const el = id => document.getElementById(id);
 let items = [], sales = [], cancelled = [], payments = [], role = "staff", cancelId = null;
-let team = [], showSeller = false;
+let team = [], showSeller = false, additions = [];
 
 async function load() {
   const [shops, members] = await Promise.all([api("shops?select=name,show_seller"), api("members?select=user_id,role,name")]);
   if (!shops.length) throw new Error("This login is not linked to a shop.");
   const me = JSON.parse(atob(session.access.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).sub;
   role = members.find(m => m.user_id === me)?.role || "staff";
-  const [i, s, p] = await Promise.all([readAll("items", "name,id"), readAll("sales", "id"), readAll("repayments", "id")]);
+  const [i, s, p, a] = await Promise.all([readAll("items", "name,id"), readAll("sales", "id"), readAll("repayments", "id"), readAll("stock_additions", "id")]);
+  additions = a;
   items = i;
   const all = s.map(x => ({ ...x, amount: Number(x.amount), date: x.created_at.slice(0, 10) }));
   sales = all.filter(x => !x.cancelled_at); // cancelled sales never count in totals
@@ -17,6 +18,8 @@ async function load() {
   el("shopName").textContent = shops[0].name;
   el("stockForm").hidden = role !== "owner";
   team = members;
+  const myName = members.find(m => m.user_id === me)?.name;
+  el("who").textContent = (myName ? myName + " | " : "") + (role === "owner" ? "Owner" : "Staff");
   showSeller = shops[0].show_seller;
   el("settingsTab").hidden = role !== "owner";
   el("showSeller").value = showSeller ? "yes" : "no";
@@ -122,6 +125,11 @@ function showStock() {
       i.qty <= i.low ? "\u26A0 Running low" : "", 0);
   });
   el("stockValue").textContent = items.reduce((t, i) => t + i.qty * i.price, 0).toFixed(2);
+
+  el("addedList").innerHTML = "";
+  if (!additions.length) row(el("addedList"), ["No stock added yet."]);
+  [...additions].reverse().forEach(a => row(el("addedList"),
+    [`${niceDate(a.created_at)}, ${a.created_at.slice(11, 16)}`, items.find(i => i.id === a.item_id)?.name || "", "+" + a.qty, Number(a.price).toFixed(2)]));
 }
 
 function showDebts() {
@@ -265,11 +273,21 @@ el("login").addEventListener("submit", async event => {
   try {
     keep(await send("/auth/v1/token?grant_type=password", { email: el("email").value.trim(), password: el("password").value }));
     el("password").value = "";
+    setPasswords(["password"], "showPw", false);
     await load();
+    toast("Login successful. You are logged in as " + (role === "owner" ? "Owner." : "Staff."));
   } catch (error) {
     toast(error.message, true);
   }
 });
+
+// ---------- Show or hide passwords ----------
+function setPasswords(ids, buttonId, visible) {
+  ids.forEach(id => el(id).type = visible ? "text" : "password");
+  el(buttonId).textContent = visible ? "Hide password" : "Show password";
+}
+el("showPw").addEventListener("click", () => setPasswords(["password"], "showPw", el("password").type === "password"));
+el("showNewPw").addEventListener("click", () => setPasswords(["pw1", "pw2"], "showNewPw", el("pw1").type === "password"));
 
 // ---------- Forgotten password ----------
 el("forgot").addEventListener("click", async () => {
@@ -305,6 +323,7 @@ el("newpw").addEventListener("submit", async event => {
     await send("/auth/v1/user", { password: el("pw1").value }, resetToken, "PUT");
     keep(null);
     el("newpw").reset();
+    setPasswords(["pw1", "pw2"], "showNewPw", false);
     el("newpw").hidden = true;
     el("login").hidden = false;
     toast("Password changed. Log in with the new one.");
