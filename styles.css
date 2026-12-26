@@ -51,10 +51,20 @@ a { display: block; margin-top: 10px; color: #14532d; font-weight: bold; }
 }
 
 #login, #newpw { max-width: 420px; margin: 40px auto; }
-#forgot, #showPw, #showNewPw { background: none; border: 0; color: #14532d; font-weight: normal; text-decoration: underline; }
+#forgot { background: none; border: 0; color: #14532d; font-weight: normal; text-decoration: underline; }
 
 /* Cancelling a sale */
-#cancelForm { background: white; border: 2px solid #b91c1c; border-radius: 10px; padding: 12px; margin-bottom: 12px; }
-#cancelForm button[type="button"] { background: white; color: #17211a; border-color: #c8cfc9; }
+.panel, #cancelForm { background: white; border: 2px solid #b91c1c; border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+.panel { border-color: #14532d; }
+.panel button[type="button"], #cancelForm button[type="button"] { background: white; color: #17211a; border-color: #c8cfc9; }
 button.small { display: block; width: auto; padding: 6px 10px; font-size: 13px; color: #b91c1c; }
 #cancelledList { color: #555; }
+
+/* Eye icon inside password boxes */
+.pw { position: relative; }
+.pw input { padding-right: 52px; }
+.pw button, form .pw button { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: auto; margin: 0; padding: 8px 10px; background: none; border: 0; color: #555; line-height: 0; }
+.slash { display: none; }
+[aria-pressed="true"] .slash { display: inline; }
+
+.panel strong, .panel label { display: block; margin-top: 4px; }

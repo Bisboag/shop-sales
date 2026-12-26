@@ -2,14 +2,19 @@
 const el = id => document.getElementById(id);
 let items = [], sales = [], cancelled = [], payments = [], role = "staff", cancelId = null;
 let team = [], showSeller = false, additions = [];
+let itemCosts = [], saleCosts = [], closings = [], editId = null;
 
 async function load() {
   const [shops, members] = await Promise.all([api("shops?select=name,show_seller"), api("members?select=user_id,role,name")]);
   if (!shops.length) throw new Error("This login is not linked to a shop.");
   const me = JSON.parse(atob(session.access.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).sub;
   role = members.find(m => m.user_id === me)?.role || "staff";
-  const [i, s, p, a] = await Promise.all([readAll("items", "name,id"), readAll("sales", "id"), readAll("repayments", "id"), readAll("stock_additions", "id")]);
+  const [i, s, p, a, ic, sc, dc] = await Promise.all([readAll("items", "name,id"), readAll("sales", "id"), readAll("repayments", "id"), readAll("stock_additions", "id"),
+    readAll("item_costs", "item_id"), readAll("sale_costs", "sale_id"), readAll("day_closings", "id")]);
   additions = a;
+  itemCosts = ic;
+  saleCosts = sc;
+  closings = dc;
   items = i;
   const all = s.map(x => ({ ...x, amount: Number(x.amount), date: x.created_at.slice(0, 10) }));
   sales = all.filter(x => !x.cancelled_at); // cancelled sales never count in totals
@@ -90,7 +95,18 @@ function accounts() {
 
 // ---------- Screens ----------
 function show() {
-  showHome(); showSaleForm(); showStock(); showDebts(); showRepayments(); showRecords();
+  showHome(); showSaleForm(); showStock(); showDebts(); showRepayments(); showRecords(); showClosing();
+}
+
+// Profit is for the owner only. Sales without a cost price are left out.
+function showProfit(list, card, value, note) {
+  const owner = role === "owner";
+  el(card).hidden = !owner;
+  const costs = new Map(saleCosts.map(c => [c.sale_id, Number(c.cost)]));
+  const known = list.filter(s => costs.has(s.id));
+  el(value).textContent = money(known.reduce((t, s) => t + s.amount - costs.get(s.id) * s.qty, 0));
+  const missing = list.length - known.length;
+  el(note).textContent = owner && missing ? `Profit leaves out ${missing} sale(s) with no cost price.` : "";
 }
 
 function showHome() {
@@ -104,6 +120,7 @@ function showHome() {
   el("homeMomo").textContent = money(momo);
   el("homeCredit").textContent = money(total(sold, "Credit"));
   el("homeOwed").textContent = money(accounts().reduce((t, a) => t + a.left, 0));
+  showProfit(sold, "homeProfitCard", "homeProfit", "homeProfitNote");
 }
 
 function showSaleForm() {
@@ -123,6 +140,11 @@ function showStock() {
     make("option", "", el("itemNames")).value = i.name;
     row(el("stockList"), [i.name, i.received, i.qty, Number(i.price).toFixed(2), (i.qty * i.price).toFixed(2)],
       i.qty <= i.low ? "\u26A0 Running low" : "", 0);
+    if (role !== "owner") return;
+    const button = make("button", "Edit", el("stockList").lastChild.children[0]);
+    button.type = "button";
+    button.className = "small";
+    button.addEventListener("click", () => askEdit(i));
   });
   el("stockValue").textContent = items.reduce((t, i) => t + i.qty * i.price, 0).toFixed(2);
 
@@ -181,6 +203,7 @@ function showRecords() {
   el("momoTotal").textContent = money(total(records, "MoMo"));
   el("creditTotal").textContent = money(total(records, "Credit"));
   el("repaid").textContent = money(repaid);
+  showProfit(records, "profitCard", "profit", "profitNote");
 
   const view = el("view").value;
   const chosen = records.filter(s => view === "All" || s.method === view);
@@ -211,6 +234,51 @@ function askCancel(sale) {
   el("cancelWhat").textContent = `Cancel ${sale.qty} x ${sale.item_name}, ${money(sale.amount)} (${sale.method})?`;
   el("cancelForm").hidden = false;
   el("cancelForm").scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+function askEdit(item) {
+  editId = item.id;
+  el("editName").value = item.name;
+  el("editPrice").value = Number(item.price).toFixed(2);
+  el("editLow").value = item.low;
+  const cost = itemCosts.find(c => c.item_id === item.id);
+  el("editCost").value = cost ? Number(cost.cost).toFixed(2) : "";
+  el("editForm").hidden = false;
+  el("editForm").scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+function closingResult(counted, expected) {
+  const difference = Math.round((counted - expected) * 100) / 100;
+  if (!difference) return "Correct";
+  return difference > 0 ? `Extra ${money(difference)}` : `Short ${money(-difference)}`;
+}
+
+function showClosing() {
+  const sold = sales.filter(s => s.date === today());
+  const repaid = payments.filter(p => p.date === today());
+  el("expectedCash").textContent = money(total(sold, "Cash") + total(repaid, "Cash"));
+  el("expectedMomo").textContent = money(total(sold, "MoMo") + total(repaid, "MoMo"));
+
+  el("closings").innerHTML = "";
+  if (!closings.length) el("closings").textContent = "No closings yet.";
+  [...closings].reverse().forEach(c => {
+    const lines = ["Cash", "MoMo"].map(method => {
+      const key = method.toLowerCase();
+      const counted = Number(c["counted_" + key]), expected = Number(c["expected_" + key]);
+      return `${method}: expected ${money(expected)}, counted ${money(counted)}. ${closingResult(counted, expected)}`;
+    });
+    const title = `${niceDate(c.created_at)}, ${c.created_at.slice(11, 16)}`;
+    const card = make("details", "", el("closings"));
+    make("summary", title, card);
+    lines.forEach(line => make("p", line, card));
+    if (c.note) make("p", "Note: " + c.note, card);
+    if (showSeller) make("p", "Closed by " + personName(c.closed_by), card);
+    const message = [`${el("shopName").textContent} closing, ${title}`, ...lines, c.note ? "Note: " + c.note : ""].join("\n").trim();
+    const share = make("a", "Share on WhatsApp", card);
+    share.href = "https://wa.me/?text=" + encodeURIComponent(message);
+    share.target = "_blank";
+    share.rel = "noopener";
+  });
 }
 
 // ---------- Actions ----------
@@ -249,10 +317,23 @@ onSave("saleForm", async () => {
   el("phoneHint").textContent = "";
 }, "Sale saved");
 
-onSave("stockForm", () => api("rpc/save_item", {
+onSave("stockForm", () => api("rpc/save_item_with_cost", {
   p_name: el("stockName").value.trim(), p_price: Number(el("stockPrice").value),
-  p_added: Number(el("stockQty").value), p_low: Number(el("stockLow").value)
+  p_added: Number(el("stockQty").value), p_low: Number(el("stockLow").value), p_cost: el("stockCost").value ? Number(el("stockCost").value) : null
 }), "Stock saved");
+
+onSave("editForm", async () => {
+  await api("rpc/edit_item", {
+    p_item: editId, p_name: el("editName").value.trim(), p_price: Number(el("editPrice").value),
+    p_low: Number(el("editLow").value), p_cost: el("editCost").value ? Number(el("editCost").value) : null
+  });
+  el("editForm").hidden = true;
+}, "Item updated");
+el("closeEdit").addEventListener("click", () => el("editForm").hidden = true);
+
+onSave("closeForm", () => api("rpc/close_day", {
+  p_cash: Number(el("countCash").value), p_momo: Number(el("countMomo").value), p_note: el("closeNote").value.trim()
+}), "Day closed");
 
 onSave("payForm", () => api("rpc/record_repayment", {
   p_phone: el("debtor").value, p_amount: Number(el("paid").value), p_method: el("paidBy").value
@@ -284,7 +365,8 @@ el("login").addEventListener("submit", async event => {
 // ---------- Show or hide passwords ----------
 function setPasswords(ids, buttonId, visible) {
   ids.forEach(id => el(id).type = visible ? "text" : "password");
-  el(buttonId).textContent = visible ? "Hide password" : "Show password";
+  el(buttonId).setAttribute("aria-label", visible ? "Hide password" : "Show password");
+  el(buttonId).setAttribute("aria-pressed", visible);
 }
 el("showPw").addEventListener("click", () => setPasswords(["password"], "showPw", el("password").type === "password"));
 el("showNewPw").addEventListener("click", () => setPasswords(["pw1", "pw2"], "showNewPw", el("pw1").type === "password"));
