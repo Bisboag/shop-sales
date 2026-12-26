@@ -2,7 +2,7 @@
 const el = id => document.getElementById(id);
 let items = [], sales = [], cancelled = [], payments = [], role = "staff", cancelId = null;
 let team = [], showSeller = false, additions = [];
-let itemCosts = [], saleCosts = [], closings = [], editId = null;
+let itemCosts = [], saleCosts = [], closings = [], editId = null, lastSaleId = null;
 
 async function load() {
   const [shops, members] = await Promise.all([api("shops?select=name,show_seller"), api("members?select=user_id,role,name")]);
@@ -24,7 +24,7 @@ async function load() {
   el("stockForm").hidden = role !== "owner";
   team = members;
   const myName = members.find(m => m.user_id === me)?.name;
-  el("who").textContent = (myName ? myName + " | " : "") + (role === "owner" ? "Owner" : "Staff");
+  el("who").textContent = (myName ? myName + " | " : "") + (role === "owner" ? "Admin" : "Staff");
   showSeller = shops[0].show_seller;
   el("settingsTab").hidden = role !== "owner";
   el("showSeller").value = showSeller ? "yes" : "no";
@@ -62,7 +62,24 @@ function row(parent, cells, note, noteAt) {
 }
 function personName(id) {
   const m = team.find(x => x.user_id === id);
-  return m?.name || (m?.role === "owner" ? "Owner" : "Staff");
+  return m?.name || (m?.role === "owner" ? "Admin" : "Staff");
+}
+// A WhatsApp link. With no phone number, WhatsApp asks who to send to.
+function whatsApp(link, phone, message) {
+  link.href = `https://wa.me/${phone ? "233" + phone.slice(1) : ""}?text=${encodeURIComponent(message)}`;
+  link.target = "_blank";
+  link.rel = "noopener";
+}
+function receipt(link, s) {
+  whatsApp(link, s.customer_phone, [
+    el("shopName").textContent,
+    `Receipt No. ${s.id}`,
+    `${niceDate(s.created_at)}, ${s.created_at.slice(11, 16)}`,
+    `${s.qty} x ${s.item_name} at ${money(Number(s.price))}`,
+    `Total: ${money(s.amount)}`,
+    s.method === "Credit" ? "Bought on credit" : `Paid by ${s.method}`,
+    "Thank you."
+  ].join("\n"));
 }
 function options(select, list, blank) {
   const chosen = select.value;
@@ -126,6 +143,9 @@ function showHome() {
 function showSaleForm() {
   options(el("item"), items.map(i => [i.id, `${i.name} (${i.qty} left)`]), "Choose item");
   preview();
+  const last = sales.find(s => s.id === lastSaleId);
+  el("receiptLink").hidden = !last;
+  if (last) receipt(el("receiptLink"), last);
 }
 function preview() {
   const item = items.find(i => i.id === el("item").value);
@@ -148,6 +168,14 @@ function showStock() {
   });
   el("stockValue").textContent = items.reduce((t, i) => t + i.qty * i.price, 0).toFixed(2);
 
+  const low = items.filter(i => i.qty <= i.low);
+  el("restockList").innerHTML = "";
+  if (!low.length) row(el("restockList"), ["Nothing is running low."]);
+  low.forEach(i => row(el("restockList"), [i.name, `${i.qty} left`]));
+  el("restockShare").hidden = !low.length;
+  whatsApp(el("restockShare"), null,
+    [`Restock list, ${el("shopName").textContent}`, ...low.map(i => `- ${i.name} (${i.qty} left)`)].join("\n"));
+
   el("addedList").innerHTML = "";
   if (!additions.length) row(el("addedList"), ["No stock added yet."]);
   [...additions].reverse().forEach(a => row(el("addedList"),
@@ -158,7 +186,11 @@ function showDebts() {
   const owing = accounts().filter(a => a.left > 0);
   options(el("debtor"), owing.map(a => [a.phone, `${a.name} (${a.phone})`]), "Choose customer");
   el("owing").innerHTML = "";
-  owing.forEach(a => row(el("owing"), [a.name, money(a.left)], a.phone, 0));
+  owing.forEach(a => {
+    row(el("owing"), [a.name, money(a.left)], a.phone, 0);
+    whatsApp(make("a", "Send reminder", el("owing").lastChild.children[0]), a.phone,
+      `Hello ${a.name}, this is a friendly reminder from ${el("shopName").textContent}. Your balance is ${money(a.left)}. Thank you.`);
+  });
 }
 
 function showRepayments() {
@@ -212,6 +244,7 @@ function showRecords() {
     row(el("list"), [niceDate(s.date), s.item_name, s.qty, s.amount.toFixed(2)],
       s.method + (s.customer_name ? ` - ${s.customer_name}` : "") +
       (showSeller ? ` | Sold by ${personName(s.sold_by)}` : ""), 1);
+    receipt(make("a", "Receipt", el("list").lastChild.children[1]), s);
     if (role !== "owner") return;
     const button = make("button", "Cancel", el("list").lastChild.children[1]);
     button.type = "button";
@@ -309,7 +342,7 @@ onSave("saleForm", async () => {
   const phone = el("phone").value.replace(/\s/g, "");
   if (credit && !name) throw new Error("Enter the customer's name.");
   if (credit && !/^0\d{9}$/.test(phone)) throw new Error("Phone number must be 10 digits, starting with 0.");
-  await api("rpc/record_sale", {
+  lastSaleId = await api("rpc/record_sale", {
     p_item: el("item").value, p_qty: Number(el("qty").value), p_method: el("method").value,
     p_name: credit ? name : null, p_phone: credit ? phone : null
   });
@@ -356,7 +389,7 @@ el("login").addEventListener("submit", async event => {
     el("password").value = "";
     setPasswords(["password"], "showPw", false);
     await load();
-    toast("Login successful. You are logged in as " + (role === "owner" ? "Owner." : "Staff."));
+    toast("Login successful. You are logged in as " + (role === "owner" ? "Admin." : "Staff."));
   } catch (error) {
     toast(error.message, true);
   }

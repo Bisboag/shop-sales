@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>Shop Sales</title>
-<link rel="stylesheet" href="styles.css?v=12">
+<link rel="stylesheet" href="styles.css?v=13">
 </head>
 <body>
 <div id="toast" role="status" hidden></div>
@@ -73,6 +73,7 @@
       </div>
       <button>Save sale</button>
     </form>
+    <a id="receiptLink" target="_blank" rel="noopener" hidden>Send receipt on WhatsApp</a>
   </section>
 
   <section id="stockPage" hidden>
@@ -109,6 +110,9 @@
       <thead><tr><th>Date</th><th>Item</th><th>Added</th><th>Price (GH¢)</th></tr></thead>
       <tbody id="addedList"></tbody>
     </table></div>
+    <h3>Restock list</h3>
+    <div class="scroll"><table><tbody id="restockList"></tbody></table></div>
+    <a id="restockShare" target="_blank" rel="noopener" hidden>Share restock list on WhatsApp</a>
   </section>
 
   <section id="debtPage" hidden>
@@ -199,8 +203,8 @@
 </main>
 
 <!-- Order matters: settings, then database, then screens -->
-<script src="config.js?v=12"></script>
-<script src="db.js?v=12"></script>
-<script src="app.js?v=12"></script>
+<script src="config.js?v=13"></script>
+<script src="db.js?v=13"></script>
+<script src="app.js?v=13"></script>
 </body>
 </html>
