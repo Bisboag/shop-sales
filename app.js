@@ -3,6 +3,7 @@ const el = id => document.getElementById(id);
 let items = [], sales = [], cancelled = [], payments = [], role = "staff", cancelId = null;
 let team = [], showSeller = false, additions = [];
 let itemCosts = [], saleCosts = [], closings = [], editId = null, lastSaleId = null;
+let offline = false, syncing = Promise.resolve({});
 
 async function load() {
   const [shops, members] = await Promise.all([api("shops?select=name,show_seller"), api("members?select=user_id,role,name")]);
@@ -21,6 +22,7 @@ async function load() {
   cancelled = all.filter(x => x.cancelled_at);
   payments = p.map(x => ({ ...x, amount: Number(x.amount), date: x.created_at.slice(0, 10) }));
   el("shopName").textContent = shops[0].name;
+  setOffline(false);
   el("stockForm").hidden = role !== "owner";
   team = members;
   const myName = members.find(m => m.user_id === me)?.name;
@@ -30,7 +32,96 @@ async function load() {
   el("showSeller").value = showSeller ? "yes" : "no";
   el("login").hidden = true;
   el("app").hidden = false;
+  // a small copy, so that selling still works without internet
+  localStorage.setItem("offline", JSON.stringify({ me, role, shop: shops[0].name, who: el("who").textContent, items }));
   show();
+}
+
+// ---------- Selling without internet ----------
+const noNetwork = error => error.message.startsWith("No connection");
+const myId = () => JSON.parse(atob(session.access.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).sub;
+const readQueue = () => JSON.parse(localStorage.getItem("queue") || "[]");
+const writeQueue = queue => localStorage.setItem("queue", JSON.stringify(queue));
+const waitingQty = id => readQueue().filter(q => q.item === id).reduce((t, q) => t + q.qty, 0);
+
+function setOffline(value) {
+  offline = value;
+  el("offlineNote").hidden = !value;
+  document.querySelectorAll("nav button[data-page]").forEach(b => b.hidden = value && b.dataset.page !== "salePage");
+}
+
+function goOffline() {
+  const copy = JSON.parse(localStorage.getItem("offline") || "null");
+  if (!session || !copy || copy.me !== myId()) return toast("No internet. Connect once to start using this phone.", true);
+  items = copy.items;
+  role = copy.role;
+  el("shopName").textContent = copy.shop;
+  el("who").textContent = copy.who;
+  el("login").hidden = true;
+  el("app").hidden = false;
+  setOffline(true);
+  openPage("salePage");
+  showSaleForm();
+}
+
+function openPage(id) {
+  document.querySelectorAll("nav button[data-page]").forEach(t => {
+    el(t.dataset.page).hidden = t.dataset.page !== id;
+    if (t.dataset.page === id) t.setAttribute("aria-current", "page");
+    else t.removeAttribute("aria-current");
+  });
+}
+
+// Sends waiting sales one at a time. Each has its own ID, so none is saved twice.
+function sendQueue() {
+  syncing = syncing.catch(() => ({})).then(async () => {
+    const results = {};
+    for (const q of readQueue()) {
+      if (!session || q.user !== myId() || q.error) continue;
+      try {
+        const id = await api("rpc/record_offline_sale", {
+          p_client: q.id, p_item: q.item, p_qty: q.qty, p_method: q.method,
+          p_name: q.name, p_phone: q.phone, p_price: q.price, p_sold_at: q.at
+        });
+        writeQueue(readQueue().filter(x => x.id !== q.id));
+        results[q.id] = { saleId: id };
+      } catch (error) {
+        // no network or server trouble: keep it and try later
+        if (!error.status || error.status === 401 || error.status >= 500) break;
+        writeQueue(readQueue().map(x => x.id === q.id ? { ...x, error: error.message } : x));
+        results[q.id] = { error: error.message };
+      }
+    }
+    return results;
+  });
+  return syncing;
+}
+
+function showWaiting() {
+  const queue = readQueue();
+  el("waitingBox").hidden = !queue.length;
+  el("waitingList").innerHTML = "";
+  queue.forEach(q => {
+    const note = q.error ? "\u26A0 Not sent: " + q.error : q.user !== myId() ? "Log in as the person who sold it to send" : "Waiting for internet";
+    row(el("waitingList"), [`${q.qty} x ${q.itemName} (${q.method})`, money(q.qty * q.price)], note, 0);
+    if (role !== "owner" || !q.error) return;
+    const button = make("button", "Remove", el("waitingList").lastChild.children[0]);
+    button.type = "button";
+    button.className = "small";
+    button.addEventListener("click", () => {
+      if (!confirm("Remove this unsent sale? It will not be in your records.")) return;
+      writeQueue(readQueue().filter(x => x.id !== q.id));
+      showSaleForm();
+    });
+  });
+}
+
+// Try again, including sales that were refused before
+async function syncAndReload(retry) {
+  if (retry) writeQueue(readQueue().map(({ error, ...q }) => q));
+  const results = await sendQueue();
+  if (Object.values(results).some(r => r.saleId)) toast("Waiting sales sent");
+  await load();
 }
 
 // ---------- Helpers ----------
@@ -141,7 +232,8 @@ function showHome() {
 }
 
 function showSaleForm() {
-  options(el("item"), items.map(i => [i.id, `${i.name} (${i.qty} left)`]), "Choose item");
+  options(el("item"), items.map(i => [i.id, `${i.name} (${i.qty - waitingQty(i.id)} left)`]), "Choose item");
+  showWaiting();
   preview();
   const last = sales.find(s => s.id === lastSaleId);
   el("receiptLink").hidden = !last;
@@ -244,6 +336,23 @@ function showRecords() {
     row(el("list"), [niceDate(s.date), s.item_name, s.qty, s.amount.toFixed(2)],
       s.method + (s.customer_name ? ` - ${s.customer_name}` : "") +
       (showSeller ? ` | Sold by ${personName(s.sold_by)}` : ""), 1);
+    if (s.price_check && !s.checked_at) {
+      const cell = el("list").lastChild.children[1];
+      make("small", "\u26A0 Check: " + s.price_check, cell);
+      if (role === "owner") {
+        const done = make("button", "Mark checked", cell);
+        done.type = "button";
+        done.className = "small";
+        done.addEventListener("click", async () => {
+          try {
+            await api("rpc/mark_sale_checked", { p_sale: s.id });
+            await load();
+          } catch (error) {
+            toast(error.message, true);
+          }
+        });
+      }
+    }
     receipt(make("a", "Receipt", el("list").lastChild.children[1]), s);
     if (role !== "owner") return;
     const button = make("button", "Cancel", el("list").lastChild.children[1]);
@@ -323,10 +432,10 @@ function onSave(formId, work, done) {
     if (button.disabled) return;
     button.disabled = true;
     try {
-      await work();
+      const message = await work();
       el(formId).reset();
-      toast(done);
-      await load().catch(() => toast("Saved. Open the menu and pick a page to see it."));
+      toast(typeof message === "string" ? message : done);
+      await load().catch(e => noNetwork(e) ? goOffline() : toast("Saved. Open the menu and pick a page to see it."));
     } catch (error) {
       toast("Not saved. " + error.message, true);
     } finally {
@@ -342,12 +451,27 @@ onSave("saleForm", async () => {
   const phone = el("phone").value.replace(/\s/g, "");
   if (credit && !name) throw new Error("Enter the customer's name.");
   if (credit && !/^0\d{9}$/.test(phone)) throw new Error("Phone number must be 10 digits, starting with 0.");
-  lastSaleId = await api("rpc/record_sale", {
-    p_item: el("item").value, p_qty: Number(el("qty").value), p_method: el("method").value,
-    p_name: credit ? name : null, p_phone: credit ? phone : null
-  });
+  const item = items.find(i => i.id === el("item").value);
+  const qty = Number(el("qty").value);
+  const left = item.qty - waitingQty(item.id);
+  if (qty > left) throw new Error(`Only ${left} left in stock`);
+  const sale = {
+    id: crypto.randomUUID(), user: myId(), item: item.id, itemName: item.name, qty, price: Number(item.price),
+    method: el("method").value, name: credit ? name : null, phone: credit ? phone : null, at: new Date().toISOString()
+  };
+  writeQueue([...readQueue(), sale]); // kept on the phone first, so it cannot be lost
+  const result = (await sendQueue())[sale.id];
+  if (result?.error) {
+    writeQueue(readQueue().filter(x => x.id !== sale.id)); // refused while you are here: fix it and save again
+    throw new Error(result.error);
+  }
+  lastSaleId = result?.saleId || null;
   el("creditFields").hidden = true;
   el("phoneHint").textContent = "";
+  if (!result) {
+    showSaleForm();
+    return "Kept on this phone. It will be sent when the internet returns.";
+  }
 }, "Sale saved");
 
 onSave("stockForm", () => api("rpc/save_item_with_cost", {
@@ -364,9 +488,12 @@ onSave("editForm", async () => {
 }, "Item updated");
 el("closeEdit").addEventListener("click", () => el("editForm").hidden = true);
 
-onSave("closeForm", () => api("rpc/close_day", {
-  p_cash: Number(el("countCash").value), p_momo: Number(el("countMomo").value), p_note: el("closeNote").value.trim()
-}), "Day closed");
+onSave("closeForm", () => {
+  if (readQueue().length) throw new Error("Send the waiting sales first (see New sale).");
+  return api("rpc/close_day", {
+    p_cash: Number(el("countCash").value), p_momo: Number(el("countMomo").value), p_note: el("closeNote").value.trim()
+  });
+}, "Day closed");
 
 onSave("payForm", () => api("rpc/record_repayment", {
   p_phone: el("debtor").value, p_amount: Number(el("paid").value), p_method: el("paidBy").value
@@ -389,6 +516,7 @@ el("login").addEventListener("submit", async event => {
     el("password").value = "";
     setPasswords(["password"], "showPw", false);
     await load();
+    syncAndReload().catch(() => {});
     toast("Login successful. You are logged in as " + (role === "owner" ? "Admin." : "Staff."));
   } catch (error) {
     toast(error.message, true);
@@ -448,14 +576,19 @@ el("newpw").addEventListener("submit", async event => {
 });
 
 el("logout").addEventListener("click", async () => {
+  if ((offline || readQueue().length) && !confirm("Some sales may not be sent yet, and you need internet to log in again. Log out?")) return;
+  localStorage.removeItem("offline");
   try { await send("/auth/v1/logout", {}, session.access); } catch {}
   signOut();
 });
 
 // Records update by themselves: when you change page or come back to the app
 function refresh() {
-  if (session && !el("app").hidden) load().catch(e => toast(e.message, true));
+  if (session && !el("app").hidden) syncAndReload().catch(e => noNetwork(e) ? goOffline() : toast(e.message, true));
 }
+window.addEventListener("online", refresh);
+el("sendNow").addEventListener("click", () =>
+  syncAndReload(true).catch(e => toast(e.message, true)));
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 
 function openMenu(open) {
@@ -486,4 +619,5 @@ el("phone").addEventListener("input", () => {
 el("repayPeriod").addEventListener("change", showRepayments);
 el("search").addEventListener("input", showRepayments);
 
-if (session && !resetToken) load().catch(e => toast(e.message, true));
+navigator.serviceWorker?.register("sw.js").catch(() => {});
+if (session && !resetToken) syncAndReload().catch(e => noNetwork(e) ? goOffline() : toast(e.message, true));

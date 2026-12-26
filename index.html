@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>Shop Sales</title>
-<link rel="stylesheet" href="styles.css?v=13">
+<link rel="stylesheet" href="styles.css?v=14">
 </head>
 <body>
 <div id="toast" role="status" hidden></div>
@@ -44,6 +44,8 @@
     <button type="button" id="logout">Log out</button>
   </nav>
 
+  <p id="offlineNote" hidden>No internet. You can record sales. They are kept on this phone until the network returns.</p>
+
   <section id="homePage">
     <h2>Today</h2>
     <div class="cards">
@@ -74,6 +76,11 @@
       <button>Save sale</button>
     </form>
     <a id="receiptLink" target="_blank" rel="noopener" hidden>Send receipt on WhatsApp</a>
+    <div id="waitingBox" hidden>
+      <h3>Waiting to be sent</h3>
+      <div class="scroll"><table><tbody id="waitingList"></tbody></table></div>
+      <button type="button" id="sendNow">Send now</button>
+    </div>
   </section>
 
   <section id="stockPage" hidden>
@@ -203,8 +210,8 @@
 </main>
 
 <!-- Order matters: settings, then database, then screens -->
-<script src="config.js?v=13"></script>
-<script src="db.js?v=13"></script>
-<script src="app.js?v=13"></script>
+<script src="config.js?v=14"></script>
+<script src="db.js?v=14"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>

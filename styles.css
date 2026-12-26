@@ -68,3 +68,7 @@ button.small { display: block; width: auto; padding: 6px 10px; font-size: 13px; 
 [aria-pressed="true"] .slash { display: inline; }
 
 .panel strong, .panel label { display: block; margin-top: 4px; }
+
+/* No internet */
+#offlineNote { background: #fef3c7; border: 1px solid #9a3412; border-radius: 8px; padding: 10px; }
+@media (min-width: 900px) { #offlineNote { grid-column: 1 / -1; } }
