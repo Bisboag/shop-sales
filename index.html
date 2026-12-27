@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>Shop Sales</title>
-<link rel="stylesheet" href="styles.css?v=21">
+<link rel="stylesheet" href="styles.css?v=22">
 </head>
 <body>
 <div id="toast" role="status" hidden></div>
@@ -64,6 +64,7 @@
 
   <section id="homePage">
     <h2>Today</h2>
+    <button type="button" id="approvalNote" class="notice" hidden></button>
     <div class="cards">
       <div>Total sales<b id="homeSales"></b></div>
       <div>Money received<b id="homeReceived"></b></div>
@@ -164,10 +165,14 @@
 
   <section id="recordPage" hidden>
     <h2>Sales records</h2>
+    <div id="requestBox" hidden>
+      <h3>Waiting for your approval</h3>
+      <div id="requestList"></div>
+    </div>
     <form id="cancelForm" hidden>
       <strong id="cancelWhat"></strong>
       <input id="reason" placeholder="Why is it being cancelled?" minlength="3" maxlength="200" required>
-      <button>Cancel this sale</button>
+      <button id="cancelSubmit">Cancel this sale</button>
       <button type="button" id="keepSale">Keep the sale</button>
     </form>
     <select id="period" aria-label="Period">
@@ -209,6 +214,7 @@
       <div>MoMo expected today<b id="expectedMomo"></b></div>
     </div>
     <form id="closeForm">
+      <p id="closeWaiting" class="notice" hidden></p>
       <p>Count today's takings. Leave out any change money you started with.</p>
       <input id="countCash" type="number" min="0" step="0.01" placeholder="Cash counted (GH¢)" required>
       <input id="countMomo" type="number" min="0" step="0.01" placeholder="MoMo counted (GH¢)" required>
@@ -267,6 +273,9 @@
       <thead><tr><th>Date</th><th>Item</th><th>Qty</th><th>Amount (GH¢)</th></tr></thead>
       <tbody id="reportList"></tbody>
     </table></div>
+    <h3>Cancelled sales</h3>
+    <p id="reportCancelledTotal"></p>
+    <div class="scroll"><table><tbody id="reportCancelled"></tbody></table></div>
     <div id="reportButtons">
       <button type="button" id="reportPrint">Print or save as PDF</button>
       <button type="button" id="reportCsv">Download for Excel</button>
@@ -308,8 +317,8 @@
 </footer>
 
 <!-- Order matters: settings, then database, then screens -->
-<script src="config.js?v=21"></script>
-<script src="db.js?v=21"></script>
-<script src="app.js?v=21"></script>
+<script src="config.js?v=22"></script>
+<script src="db.js?v=22"></script>
+<script src="app.js?v=22"></script>
 </body>
 </html>

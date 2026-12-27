@@ -3,7 +3,8 @@ const el = id => document.getElementById(id);
 let items = [], sales = [], cancelled = [], payments = [], role = "staff", cancelId = null;
 let team = [], showSeller = false, additions = [];
 let itemCosts = [], saleCosts = [], closings = [], editId = null, lastSaleId = null;
-let platform = null, codes = [];
+let platform = null, codes = [], requests = [];
+const opened = new Set(); // rows whose options are showing
 let offline = false, syncing = Promise.resolve({});
 
 async function load() {
@@ -16,8 +17,9 @@ async function load() {
   }
   const me = JSON.parse(atob(session.access.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).sub;
   role = members.find(m => m.user_id === me)?.role || "staff";
-  const [i, s, p, a, ic, sc, dc] = await Promise.all([readAll("items", "name,id"), readAll("sales", "id"), readAll("repayments", "id"), readAll("stock_additions", "id"),
-    readAll("item_costs", "item_id"), readAll("sale_costs", "sale_id"), readAll("day_closings", "id")]);
+  const [i, s, p, a, ic, sc, dc, cr] = await Promise.all([readAll("items", "name,id"), readAll("sales", "id"), readAll("repayments", "id"), readAll("stock_additions", "id"),
+    readAll("item_costs", "item_id"), readAll("sale_costs", "sale_id"), readAll("day_closings", "id"), readAll("cancel_requests", "id")]);
+  requests = cr;
   additions = a;
   itemCosts = ic;
   saleCosts = sc;
@@ -220,7 +222,73 @@ function accounts() {
 
 // ---------- Screens ----------
 function show() {
-  showHome(); showSaleForm(); showStock(); showDebts(); showRepayments(); showRecords(); showClosing(); showStaff(); showPlatform(); showReport();
+  showHome(); showSaleForm(); showStock(); showDebts(); showRepayments(); showRecords(); showClosing(); showStaff(); showPlatform(); showReport(); showRequests();
+}
+
+// A small button that shows or hides the options for one row
+function moreMenu(buttonCell, boxCell, key, label) {
+  const toggle = make("button", "\u22EF", buttonCell);
+  const box = make("div", "", boxCell);
+  toggle.type = "button";
+  toggle.className = "more";
+  toggle.setAttribute("aria-label", "Options for " + label);
+  box.className = "actions";
+  const set = open => {
+    box.hidden = !open;
+    toggle.setAttribute("aria-expanded", open);
+  };
+  set(opened.has(key));
+  toggle.addEventListener("click", () => {
+    if (!opened.delete(key)) opened.add(key);
+    set(opened.has(key));
+  });
+  return box;
+}
+function actionButton(text, parent, run, danger) {
+  const button = make("button", text, parent);
+  button.type = "button";
+  button.className = danger ? "small" : "small plain";
+  button.addEventListener("click", () => run(button));
+  return button;
+}
+
+const when = date => `${niceDate(date)}, ${date.slice(11, 16)}`;
+const waitingRequests = () => requests.filter(r => r.status === "waiting");
+
+function showRequests() {
+  const admin = role === "owner";
+  const waiting = waitingRequests();
+  el("approvalNote").hidden = !admin || !waiting.length;
+  el("approvalNote").textContent = `${waiting.length} sale(s) waiting for your approval. Tap to view.`;
+  el("requestBox").hidden = !admin || !waiting.length;
+  el("requestList").innerHTML = "";
+  if (admin) waiting.forEach(r => {
+    const sale = sales.find(s => s.id === r.sale_id);
+    if (!sale) return;
+    const card = make("div", "", el("requestList"));
+    card.className = "request";
+    make("strong", `${sale.qty} x ${sale.item_name}, ${money(sale.amount)} (${sale.method})`, card);
+    make("small", `Sold ${when(sale.created_at)}. Asked by ${personName(r.requested_by)}: ${r.reason}`, card);
+    const answer = async (button, approve) => {
+      if (!confirm(approve ? "Approve? The sale will be cancelled and the stock returned." : "Reject? The sale stays as it is.")) return;
+      button.disabled = true;
+      try {
+        await api("rpc/decide_cancel", { p_request: r.id, p_approve: approve });
+        toast(approve ? "Sale cancelled and stock returned" : "Request rejected");
+        await load();
+      } catch (error) {
+        button.disabled = false;
+        toast("Not saved. " + error.message, true);
+      }
+    };
+    actionButton("Approve", card, b => answer(b, true), true);
+    actionButton("Reject", card, b => answer(b, false));
+  });
+
+  const held = waiting.map(r => sales.find(s => s.id === r.sale_id)).filter(s => s && s.date === today());
+  el("closeWaiting").hidden = !held.length;
+  el("closeWaiting").textContent = `${held.length} cancellation request(s) from today still waiting: ` +
+    `Cash ${money(total(held, "Cash"))}, MoMo ${money(total(held, "MoMo"))}. This may explain a difference.`;
 }
 
 el("year").textContent = new Date().getUTCFullYear(); // the footer year updates itself
@@ -308,7 +376,7 @@ function showReport() {
 
   const fill = (body, list, cells) => {
     el(body).innerHTML = "";
-    if (!list.length) row(el(body), ["No sales found."]);
+    if (!list.length) row(el(body), ["None found."]);
     list.forEach(x => row(el(body), cells(x)));
   };
   const byItem = groupSales(reportRows, "item_id");
@@ -316,6 +384,13 @@ function showReport() {
   fill("reportByStaff", groupSales(reportRows, "sold_by"), g => [personName(g.id), g.count, g.amount.toFixed(2)]);
   fill("reportList", [...reportRows].reverse(), s => [niceDate(s.date),
     `${itemName(s)} (${s.method}${hasStaff ? ", " + personName(s.sold_by) : ""})`, s.qty, s.amount.toFixed(2)]);
+
+  const gone = cancelled.filter(s => dates.test(s.date) && (!staff || s.sold_by === staff) &&
+    (!item || s.item_id === item) && (!method || s.method === method));
+  el("reportCancelledTotal").textContent = `${gone.length} cancelled, ${money(total(gone))}. Not counted in the totals above.`;
+  fill("reportCancelled", [...gone].reverse(), s => [niceDate(s.date),
+    `${s.qty} x ${itemName(s)} (${s.method}). ${s.cancel_reason}. Sold by ${personName(s.sold_by)}, cancelled by ${personName(s.cancelled_by)}`,
+    s.amount.toFixed(2)]);
 
   whatsApp(el("reportShare"), null, [`Sales report: ${title}`, `Total sales: ${money(total(reportRows))}`,
     `Number of sales: ${reportRows.length}`, ...byItem.map(g => `- ${items.find(i => i.id === g.id)?.name || g.name}: ${g.qty}, ${money(g.amount)}`)].join("\n"));
@@ -478,10 +553,8 @@ function showStock() {
     row(el("stockList"), [i.name, i.received, i.qty, Number(i.price).toFixed(2), (i.qty * i.price).toFixed(2)],
       i.qty <= i.low ? "\u26A0 Running low" : "", 0);
     if (role !== "owner") return;
-    const button = make("button", "Edit", el("stockList").lastChild.children[0]);
-    button.type = "button";
-    button.className = "small";
-    button.addEventListener("click", () => askEdit(i));
+    const name = el("stockList").lastChild.children[0];
+    actionButton("Edit", moreMenu(name, name, "item" + i.id, i.name), () => askEdit(i));
   });
   el("stockValue").textContent = items.reduce((t, i) => t + i.qty * i.price, 0).toFixed(2);
 
@@ -578,12 +651,16 @@ function showRecords() {
         });
       }
     }
-    receipt(make("a", "Receipt", el("list").lastChild.children[1]), s);
-    if (role !== "owner") return;
-    const button = make("button", "Cancel", el("list").lastChild.children[1]);
-    button.type = "button";
-    button.className = "small";
-    button.addEventListener("click", () => askCancel(s));
+    const cells = el("list").lastChild.children;
+    const request = requests.filter(r => r.sale_id === s.id).pop();
+    if (request?.status === "waiting") make("small", `\u23F3 Waiting for approval: ${request.reason}`, cells[1]);
+    if (request?.status === "rejected") make("small", "Cancellation request rejected", cells[1]);
+    const box = moreMenu(cells[3], cells[1], "sale" + s.id, s.item_name);
+    receipt(make("a", "Receipt", box), s);
+    if (role === "owner") actionButton("Cancel sale", box, () => askCancel(s), true);
+    else if (request?.status !== "waiting") actionButton("Request cancellation", box, () => askCancel(s), true);
+    else whatsApp(make("a", "Alert admin", box), null,
+      `Please approve a cancellation in ${el("shopName").textContent}: ${s.qty} x ${s.item_name}, ${money(s.amount)} (${s.method}). Reason: ${request.reason}`);
   });
 
   el("cancelledList").innerHTML = "";
@@ -591,14 +668,17 @@ function showRecords() {
   if (!gone.length) row(el("cancelledList"), ["None in this period."]);
   [...gone].reverse().forEach(s => row(el("cancelledList"),
     [niceDate(s.date), `${s.qty} x ${s.item_name} (${s.method})`, s.amount.toFixed(2)],
-    "Reason: " + s.cancel_reason + (showSeller ? ` | Sold by ${personName(s.sold_by)}` : ""), 1));
+    `Reason: ${s.cancel_reason} | Cancelled by ${personName(s.cancelled_by)}, ${when(s.cancelled_at)}` +
+      (showSeller ? ` | Sold by ${personName(s.sold_by)}` : ""), 1));
   el("footTotal").textContent = total(chosen).toFixed(2);
 }
 
 function askCancel(sale) {
   cancelId = sale.id;
   el("cancelForm").reset();
-  el("cancelWhat").textContent = `Cancel ${sale.qty} x ${sale.item_name}, ${money(sale.amount)} (${sale.method})?`;
+  const admin = role === "owner";
+  el("cancelSubmit").textContent = admin ? "Cancel this sale" : "Send request to admin";
+  el("cancelWhat").textContent = `${admin ? "Cancel" : "Ask to cancel"} ${sale.qty} x ${sale.item_name}, ${money(sale.amount)} (${sale.method})?`;
   el("cancelForm").hidden = false;
   el("cancelForm").scrollIntoView({ behavior: "smooth", block: "center" });
 }
@@ -684,6 +764,8 @@ onSave("saleForm", async () => {
     id: crypto.randomUUID(), user: myId(), item: item.id, itemName: item.name, qty, price: Number(item.price),
     method: el("method").value, name: credit ? name : null, phone: credit ? phone : null, at: new Date().toISOString()
   };
+  if (!confirm(`Save this sale?\n${qty} x ${item.name}\n${money(qty * sale.price)}, ${sale.method}${credit ? " (" + name + ")" : ""}`))
+    throw new Error("Check the details, then save again.");
   writeQueue([...readQueue(), sale]); // kept on the phone first, so it cannot be lost
   const result = (await sendQueue())[sale.id];
   if (result?.error) {
@@ -770,9 +852,15 @@ el("signup").addEventListener("submit", async event => {
 });
 
 onSave("cancelForm", async () => {
-  await api("rpc/cancel_sale", { p_sale: cancelId, p_reason: el("reason").value.trim() });
+  const admin = role === "owner";
+  await api(admin ? "rpc/cancel_sale" : "rpc/request_cancel", { p_sale: cancelId, p_reason: el("reason").value.trim() });
   el("cancelForm").hidden = true;
+  if (!admin) {
+    opened.add("sale" + cancelId); // keeps the "Alert admin" button in view
+    return "Request sent. Waiting for the admin.";
+  }
 }, "Sale cancelled and stock returned");
+el("approvalNote").addEventListener("click", () => { openPage("recordPage"); show(); });
 el("keepSale").addEventListener("click", () => el("cancelForm").hidden = true);
 
 el("login").addEventListener("submit", async event => {
