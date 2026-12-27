@@ -118,3 +118,8 @@ td:last-child { overflow-wrap: normal; white-space: nowrap; }
 #owing td:last-child { white-space: normal; }
 button.more { display: block; }
 td:last-child button.more { margin-left: auto; }
+
+/* Akontaa logo and backup button */
+.logo { display: block; width: 240px; max-width: 100%; height: auto; margin: 0 auto 8px; }
+#login h1 { margin-bottom: 20px; }
+#backup { background: #14532d; color: white; border-color: #14532d; font-weight: bold; max-width: 520px; }

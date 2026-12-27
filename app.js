@@ -436,7 +436,7 @@ function showPlatform() {
   codes.forEach(c => {
     const line = make("p", "Unused code: " + c.code, el("codes"));
     whatsApp(make("a", "Send on WhatsApp", line), null,
-      `Your Shop Sales invite code is ${c.code}. Open ${location.origin + location.pathname} and tap "Create business account".`);
+      `Your Akontaa invite code is ${c.code}. Open ${location.origin + location.pathname} and tap "Create business account".`);
   });
   // cards are built once per load, so anything being typed is not wiped by other screens
   if (el("businesses").querySelector("details[open]")) return; // do not wipe a card you are filling in
@@ -483,6 +483,7 @@ function showPlatform() {
 }
 
 function showStaff() {
+  showLastBackup();
   el("staffList").innerHTML = "";
   const staff = team.filter(m => m.role === "staff");
   if (!staff.length) row(el("staffList"), ["No staff logins yet."]);
@@ -727,6 +728,102 @@ function showClosing() {
     share.rel = "noopener";
   });
 }
+
+// ---------- Backup ----------
+// An Excel file is a zip of small text files. This packs them without any outside library.
+function zip(files) {
+  const encoder = new TextEncoder();
+  const crc = bytes => {
+    let c = -1;
+    for (const b of bytes) {
+      c ^= b;
+      for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xEDB88320 & -(c & 1));
+    }
+    return (c ^ -1) >>> 0;
+  };
+  const header = fields => {
+    const view = new DataView(new ArrayBuffer(fields.reduce((t, f) => t + f[0], 0)));
+    let at = 0;
+    fields.forEach(([size, value]) => {
+      if (size === 2) view.setUint16(at, value, true); else view.setUint32(at, value, true);
+      at += size;
+    });
+    return new Uint8Array(view.buffer);
+  };
+  const parts = [], index = [];
+  let offset = 0;
+  files.forEach(([path, text]) => {
+    const name = encoder.encode(path), data = encoder.encode(text);
+    const same = [[2, 20], [2, 0x800], [2, 0], [2, 0], [2, 33], [4, crc(data)], [4, data.length], [4, data.length], [2, name.length], [2, 0]];
+    const local = header([[4, 0x04034b50], ...same]);
+    index.push(header([[4, 0x02014b50], [2, 20], ...same, [2, 0], [2, 0], [2, 0], [4, 0], [4, offset]]), name);
+    parts.push(local, name, data);
+    offset += local.length + name.length + data.length;
+  });
+  const size = index.reduce((t, b) => t + b.length, 0);
+  const end = header([[4, 0x06054b50], [2, 0], [2, 0], [2, files.length], [2, files.length], [4, size], [4, offset], [2, 0]]);
+  return [...parts, ...index, end];
+}
+
+// sheets: [name, rows]. Text is stored as text, so a phone number keeps its first 0.
+function workbook(sheets) {
+  const clean = v => String(v).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "")
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const cell = v => typeof v === "number" ? `<c><v>${v}</v></c>` : `<c t="inlineStr"><is><t xml:space="preserve">${clean(v ?? "")}</t></is></c>`;
+  const top = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+  const ns = "http://schemas.openxmlformats.org";
+  const kind = "application/vnd.openxmlformats-officedocument.spreadsheetml";
+  return zip([
+    ["[Content_Types].xml", `${top}<Types xmlns="${ns}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${kind}.sheet.main+xml"/>${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="${kind}.worksheet+xml"/>`).join("")}</Types>`],
+    ["_rels/.rels", `${top}<Relationships xmlns="${ns}/package/2006/relationships"><Relationship Id="rId1" Type="${ns}/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ["xl/workbook.xml", `${top}<workbook xmlns="${ns}/spreadsheetml/2006/main" xmlns:r="${ns}/officeDocument/2006/relationships"><sheets>${sheets.map(([name], i) => `<sheet name="${clean(name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`],
+    ["xl/_rels/workbook.xml.rels", `${top}<Relationships xmlns="${ns}/package/2006/relationships">${sheets.map((s, i) => `<Relationship Id="rId${i + 1}" Type="${ns}/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}</Relationships>`],
+    ...sheets.map(([, rows], i) => [`xl/worksheets/sheet${i + 1}.xml`, `${top}<worksheet xmlns="${ns}/spreadsheetml/2006/main"><sheetData>${rows.map(r => `<row>${r.map(cell).join("")}</row>`).join("")}</sheetData></worksheet>`])
+  ]);
+}
+
+const backupKey = () => "lastBackup:" + el("shopName").textContent;
+function showLastBackup() {
+  const last = localStorage.getItem(backupKey());
+  el("lastBackup").textContent = last ? `Last downloaded on this device: ${when(last)}` : "Not yet downloaded on this device.";
+}
+
+function downloadBackup() {
+  if (role !== "owner") return;
+  const day = d => d ? d.slice(0, 10) : "", time = d => d ? d.slice(11, 16) : "";
+  const by = id => id ? personName(id) : "";
+  const num = v => v === null || v === undefined ? "" : Number(v);
+  const nameOf = id => items.find(i => i.id === id)?.name || "";
+  const customers = new Map([...cancelled, ...sales].filter(s => s.customer_phone).map(s => [s.customer_phone, s.customer_name]));
+  const sheets = [
+    ["Sales", [["Sale no.", "Date", "Time", "Item", "Quantity", "Price", "Amount", "Payment", "Customer", "Phone", "Sold by", "Status", "Cancel reason", "Cancelled by", "Cancelled on"],
+      ...[...sales, ...cancelled].sort((a, b) => a.id - b.id).map(s => [s.id, day(s.created_at), time(s.created_at), s.item_name, s.qty, num(s.price), s.amount,
+        s.method, s.customer_name, s.customer_phone, by(s.sold_by), s.cancelled_at ? "Cancelled" : "Counted", s.cancel_reason, by(s.cancelled_by), day(s.cancelled_at)])]],
+    ["Stock", [["Item", "Selling price", "Cost price", "Received", "Left", "Warn at"],
+      ...items.map(i => [i.name, num(i.price), num(itemCosts.find(c => c.item_id === i.id)?.cost), i.received, i.qty, i.low])]],
+    ["Stock added", [["Date", "Time", "Item", "Quantity", "Price", "Added by"],
+      ...additions.map(a => [day(a.created_at), time(a.created_at), nameOf(a.item_id), a.qty, num(a.price), by(a.added_by)])]],
+    ["Repayments", [["Date", "Time", "Customer", "Phone", "Amount", "Payment", "Received by"],
+      ...payments.map(p => [day(p.created_at), time(p.created_at), customers.get(p.customer_phone), p.customer_phone, p.amount, p.method, by(p.received_by)])]],
+    ["Debts", [["Customer", "Phone", "Total credit", "Total paid", "Still owes"],
+      ...accounts().map(a => [a.name, a.phone, a.credit, a.paid, a.left])]],
+    ["Daily closings", [["Day", "Time", "Cash expected", "Cash counted", "MoMo expected", "MoMo counted", "Note", "Closed by"],
+      ...closings.map(c => [c.day, time(c.created_at), num(c.expected_cash), num(c.counted_cash), num(c.expected_momo), num(c.counted_momo), c.note, by(c.closed_by)])]],
+    ["Cancel requests", [["Date", "Sale no.", "Reason", "Asked by", "Status", "Answered by"],
+      ...requests.map(r => [day(r.created_at), r.sale_id, r.reason, by(r.requested_by), r.status, by(r.decided_by)])]],
+    ["Staff", [["Name", "Email", "Role", "Status"],
+      ...team.map(m => [m.name, m.email, m.role === "owner" ? "Admin" : "Staff", m.active === false ? "Switched off" : "Active"])]]
+  ];
+  const link = make("a", "", document.body);
+  link.href = URL.createObjectURL(new Blob(workbook(sheets), { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+  link.download = `Akontaa backup ${el("shopName").textContent.replace(/[^\p{L}\p{N} ]/gu, "").trim()} ${today()}.xlsx`;
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  localStorage.setItem(backupKey(), new Date().toISOString());
+  showLastBackup();
+}
+el("backup").addEventListener("click", downloadBackup);
 
 // ---------- Actions ----------
 // One save at a time, so a double tap cannot record a sale twice
